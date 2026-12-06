@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace SharpCap;
@@ -11,13 +12,15 @@ internal sealed class CaptureForm : Form
     private readonly Button region = new() { Text = "Capture region", AutoSize = true };
     private readonly Button paste = new() { Text = "Paste image", AutoSize = true };
     private readonly Button copy = new() { Text = "Copy image", AutoSize = true, Enabled = false };
-    private readonly Button save = new() { Text = "Save PNG…", AutoSize = true, Enabled = false };
+    private readonly Button save = new() { Text = "Save As…", AutoSize = true, Enabled = false };
     private readonly CaptureWorkflow captureWorkflow = new(CaptureImage.PrimaryScreen);
     private readonly ContextMenuStrip? trayMenu;
     private readonly NotifyIcon? tray;
     private readonly CheckBox quickCopy = new() { Text = "Copy image after capture", AutoSize = true, Margin = new Padding(3, 7, 9, 3) };
     private readonly CheckBox quickSave = new() { Text = "Save PNG after capture", AutoSize = true, Margin = new Padding(3, 7, 9, 3) };
     private readonly Button quickFolder = new() { Text = "Choose folder…", AutoSize = true, AccessibleName = "Choose quick save folder" };
+    private readonly Button openOutput = new() { Text = "Open output folder", AutoSize = true, Enabled = false };
+    private readonly Button exportOptions = new() { Text = "Save options…", AutoSize = true };
     private readonly ToolTip quickHelp = new();
     private readonly string? settingsPath;
     private QuickCaptureOptions quickOptions;
@@ -59,7 +62,7 @@ internal sealed class CaptureForm : Form
         var quickButtons = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Padding = new Padding(6, 0, 6, 4), WrapContents = true, AccessibleName = "After capture" };
         quickButtons.Controls.Add(new Label { Text = "After capture:", AutoSize = true, Margin = new Padding(3, 8, 8, 3) });
-        quickButtons.Controls.AddRange([quickCopy, quickSave, quickFolder]);
+        quickButtons.Controls.AddRange([quickCopy, quickSave, quickFolder, openOutput, exportOptions]);
         RefreshQuickOptions();
         quickHelp.SetToolTip(quickCopy, "Copies each new screenshot to the Windows clipboard, replacing its previous contents.");
         quickCopy.CheckedChanged += (_, _) =>
@@ -78,6 +81,13 @@ internal sealed class CaptureForm : Form
                 ChangeQuickOptions(quickOptions with { SavePng = quickSave.Checked });
         };
         quickFolder.Click += (_, _) => ChooseQuickFolder();
+        openOutput.Click += (_, _) => OpenOutputFolder();
+        exportOptions.Click += (_, _) =>
+        {
+            using var dialog = new ExportOptionsDialog(quickOptions.Output);
+            if (ShowCaptureDialog(() => dialog.ShowDialog(this)) == DialogResult.OK)
+                ChangeQuickOptions(quickOptions with { Export = dialog.SelectedOptions });
+        };
         var bar = new StatusStrip();
         bar.Items.Add(status);
         Controls.Add(preview);
@@ -157,7 +167,7 @@ internal sealed class CaptureForm : Form
     private void ChooseRegionAccent()
     {
         using var picker = new ColorDialog { Color = regionAccent, FullOpen = true };
-        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        if (ShowCaptureDialog(() => picker.ShowDialog(this)) != DialogResult.OK) return;
         regionAccent = picker.Color;
         if (regionAccentPath is null) return;
         try { RegionAccent.Save(regionAccentPath, regionAccent); }
@@ -231,6 +241,24 @@ internal sealed class CaptureForm : Form
             ChangeQuickOptions(quickOptions with { SavePng = true, Folder = picker.SelectedPath });
     }
 
+    private void OpenOutputFolder()
+    {
+        if (!Directory.Exists(quickOptions.Folder))
+        {
+            status.Text = "Output folder unavailable. Choose a folder first.";
+            return;
+        }
+
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo(Path.GetFullPath(quickOptions.Folder!)) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or ArgumentException or IOException)
+        {
+            status.Text = "Could not open the output folder.";
+        }
+    }
+
     private void ChangeQuickOptions(QuickCaptureOptions options)
     {
         quickOptions = options;
@@ -252,8 +280,10 @@ internal sealed class CaptureForm : Form
         updatingQuickOptions = true;
         quickCopy.Checked = quickOptions.CopyImage;
         quickSave.Checked = quickOptions.SavePng;
+        quickSave.Text = $"Save {(quickOptions.Output.Format == ExportFormat.Jpeg ? "JPEG" : "PNG")} after capture";
+        openOutput.Enabled = !string.IsNullOrWhiteSpace(quickOptions.Folder);
         quickFolder.Text = quickOptions.Folder is null ? "Choose folder…" : "Change folder…";
-        quickHelp.SetToolTip(quickFolder, quickOptions.Folder ?? "Choose a folder for automatic PNG saves.");
+        quickHelp.SetToolTip(quickFolder, quickOptions.Folder ?? "Choose a folder for automatic image saves.");
         updatingQuickOptions = false;
     }
 
@@ -299,12 +329,13 @@ internal sealed class CaptureForm : Form
     private void SaveImage()
     {
         if (preview.Image is not Image image) return;
-        using var dialog = new SaveFileDialog { Filter = "PNG image (*.png)|*.png", DefaultExt = "png",
-            AddExtension = true, FileName = $"SharpCap-{DateTime.Now:yyyyMMdd-HHmmss}.png" };
+        ImageExportOptions output = quickOptions.Output;
+        using var dialog = new SaveFileDialog { Filter = output.Filter, DefaultExt = output.Extension,
+            AddExtension = true, FileName = $"SharpCap-{DateTime.Now:yyyyMMdd-HHmmss}.{output.Extension}" };
         if (ShowCaptureDialog(() => dialog.ShowDialog(this)) != DialogResult.OK) return;
         try
         {
-            CaptureImage.SavePng(image, dialog.FileName);
+            ImageExport.Save(image, dialog.FileName, output, overwrite: true);
             status.Text = $"Saved {Path.GetFileName(dialog.FileName)}.";
         }
         catch (Exception ex)

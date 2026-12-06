@@ -23,6 +23,10 @@ internal static class QuickCaptureSmoke
             Check(disabled.StatusText() is null && Directory.GetFiles(root).Length == 0, "Disabled actions had side effects.");
             File.WriteAllText(prefs, "{");
             Check(QuickCaptureSettings.Load(prefs) == off, "Corrupt settings must default to off.");
+            File.WriteAllText(prefs, """{"CopyImage":true,"SavePng":true}""");
+            var legacy = QuickCaptureSettings.Load(prefs);
+            Check(legacy.CopyImage && legacy.SavePng && legacy.Output.Format == ExportFormat.Png,
+                "Pre-format settings did not preserve quick saving as PNG.");
             var both = new QuickCaptureOptions(true, true, root);
             QuickCaptureSettings.Save(prefs, both);
             Check(QuickCaptureSettings.Load(prefs) == both, "Preferences did not round-trip.");
@@ -49,6 +53,7 @@ internal static class QuickCaptureSmoke
             Check(!busy.AllSucceeded && busy.CopyError is not null && !busy.Copied && busy.SavedPath is not null, "Busy clipboard prevented saving.");
             var missing = QuickCapture.Run(image, both with { Folder = Path.Combine(root, "missing") }, Clipboard.SetImage);
             Check(missing.Copied && missing.SavedPath is null && missing.SaveError is not null, "Missing folder was not isolated from copy.");
+            VerifyExport(root, prefs, image, both);
         }
         finally
         {
@@ -56,6 +61,63 @@ internal static class QuickCaptureSmoke
             try { Clipboard.Clear(); }
             finally { Directory.Delete(root, recursive: true); }
         }
+    }
+
+    private static void VerifyExport(string root, string prefs, Bitmap fixture, QuickCaptureOptions baseline)
+    {
+        var jpeg = new ImageExportOptions(ExportFormat.Jpeg, JpegQuality: 85, DropShadow: true);
+        var configured = baseline with { Export = jpeg };
+        QuickCaptureSettings.Save(prefs, configured);
+        Check(QuickCaptureSettings.Load(prefs) == configured, "Export options did not round-trip.");
+
+        var savedJpeg = QuickCapture.Run(fixture, configured, image => Verify((Bitmap)image));
+        Check(savedJpeg.AllSucceeded && savedJpeg.SavedPath?.EndsWith(".jpg", StringComparison.Ordinal) == true,
+            "The JPEG quick save did not use the correct extension.");
+        using (var decoded = new Bitmap(savedJpeg.SavedPath!))
+        {
+            Check(decoded.RawFormat.Guid == ImageFormat.Jpeg.Guid && decoded.Width == fixture.Width + 2 * ImageExport.ShadowPadding
+                && decoded.Height == fixture.Height + 2 * ImageExport.ShadowPadding, "JPEG format or shadow dimensions were wrong.");
+            Color background = decoded.GetPixel(0, 0);
+            Check(background.R > 220 && background.G > 220 && background.B > 220, "JPEG matte was not light.");
+        }
+        Verify(fixture);
+
+        string shadowPath = Path.Combine(root, "shadow.png");
+        ImageExport.Save(fixture, shadowPath, new(DropShadow: true), overwrite: false);
+        byte[] original = File.ReadAllBytes(shadowPath);
+        try
+        {
+            ImageExport.Save(fixture, shadowPath, new(), overwrite: false);
+            throw new InvalidDataException("A non-overwriting save replaced an existing file.");
+        }
+        catch (IOException)
+        {
+            Check(File.ReadAllBytes(shadowPath).SequenceEqual(original), "The existing PNG changed after a collision.");
+        }
+        using (var shadowed = new Bitmap(shadowPath))
+        {
+            int pad = ImageExport.ShadowPadding;
+            Check(shadowed.RawFormat.Guid == ImageFormat.Png.Guid && shadowed.GetPixel(0, 0).A == 0,
+                "The shadow PNG did not preserve a transparent background.");
+            Check(shadowed.GetPixel(10, pad + 5).A is > 0 and < 255, "The PNG had no translucent shadow.");
+            Check(shadowed.GetPixel(pad + 3, pad + 5).ToArgb() == Color.LimeGreen.ToArgb(),
+                "The shadow altered the pixels of the underlying capture.");
+        }
+
+        using var chart = new Bitmap(96, 64, PixelFormat.Format24bppRgb);
+        var random = new Random(4);
+        for (int y = 0; y < chart.Height; y++)
+        for (int x = 0; x < chart.Width; x++)
+            chart.SetPixel(x, y, Color.FromArgb(random.Next(256), random.Next(256), random.Next(256)));
+        string lowPath = Path.Combine(root, "low.jpg");
+        string highPath = Path.Combine(root, "high.jpeg");
+        ImageExport.Save(chart, lowPath, new(ExportFormat.Jpeg, JpegQuality: 10), overwrite: false);
+        ImageExport.Save(chart, highPath, new(ExportFormat.Jpeg, JpegQuality: 95), overwrite: false);
+        using var low = new Bitmap(lowPath);
+        using var high = new Bitmap(highPath);
+        Check(low.RawFormat.Guid == ImageFormat.Jpeg.Guid && high.RawFormat.Guid == ImageFormat.Jpeg.Guid
+            && low.Size == chart.Size && high.Size == chart.Size, "Non-shadow JPEG round-trip changed the format or dimensions.");
+        Check(new FileInfo(highPath).Length > new FileInfo(lowPath).Length, "The JPEG quality setting had no effect.");
     }
 
     private static void Verify(Bitmap image) =>
