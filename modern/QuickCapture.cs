@@ -3,7 +3,12 @@ using System.Text.Json;
 
 namespace SharpCap;
 
-internal sealed record QuickCaptureOptions(bool CopyImage = false, bool SavePng = false, string? Folder = null);
+// SavePng retains its original JSON name for existing preference files; it now enables saving in the selected format.
+internal sealed record QuickCaptureOptions(
+    bool CopyImage = false, bool SavePng = false, string? Folder = null, ImageExportOptions? Export = null)
+{
+    internal ImageExportOptions Output => (Export ?? new()).Normalized();
+}
 
 internal static class QuickCaptureSettings
 {
@@ -77,20 +82,21 @@ internal static class QuickCapture
         {
             if (string.IsNullOrWhiteSpace(options.Folder) || !Directory.Exists(options.Folder))
             {
-                saveError = "Save folder unavailable. Choose a folder or use Save PNG.";
+                saveError = "Save folder unavailable. Choose a folder or use Save As.";
             }
             else
             {
                 try
                 {
                     string suffix = Guid.NewGuid().ToString("N")[..8];
-                    string path = Path.Combine(options.Folder, $"SharpCap-{DateTime.Now:yyyyMMdd-HHmmssfff}-{suffix}.png");
-                    CaptureImage.SavePng(image, path, overwrite: false);
+                    ImageExportOptions output = options.Output;
+                    string path = Path.Combine(options.Folder, $"SharpCap-{DateTime.Now:yyyyMMdd-HHmmssfff}-{suffix}.{output.Extension}");
+                    ImageExport.Save(image, path, output, overwrite: false);
                     saved = path;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ExternalException or ArgumentException)
                 {
-                    saveError = "Could not save to the capture folder. Use Save PNG to retry.";
+                    saveError = "Could not save to the capture folder. Use Save As to retry.";
                 }
             }
         }

@@ -29,20 +29,6 @@ internal static class CaptureImage
         return image.Clone(area, image.PixelFormat);
     }
 
-    public static void SavePng(Image image, string path, bool overwrite = true)
-    {
-        // Encode next to the destination and replace it only after the PNG is complete.
-        string fullPath = Path.GetFullPath(path);
-        string temporary = Path.Combine(Path.GetDirectoryName(fullPath)!, $".sharpcap-{Guid.NewGuid():N}.tmp");
-        try
-        {
-            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                image.Save(stream, ImageFormat.Png);
-            File.Move(temporary, fullPath, overwrite: overwrite);
-        }
-        finally
-        {
-            File.Delete(temporary);
-        }
-    }
+    public static void SavePng(Image image, string path, bool overwrite = true) =>
+        ImageExport.Save(image, path, new ImageExportOptions(), overwrite);
 }
