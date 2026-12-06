@@ -1,0 +1,100 @@
+using System.Runtime.InteropServices;
+using System.Text.Json;
+
+namespace SharpCap;
+
+internal sealed record QuickCaptureOptions(bool CopyImage = false, bool SavePng = false, string? Folder = null);
+
+internal static class QuickCaptureSettings
+{
+    internal static string DefaultPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SharpCap", "quick-capture.json");
+
+    internal static QuickCaptureOptions Load(string path)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<QuickCaptureOptions>(File.ReadAllText(path)) ?? new();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return new();
+        }
+    }
+
+    internal static void Save(string path, QuickCaptureOptions options)
+    {
+        string folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        Directory.CreateDirectory(folder);
+        string temporary = Path.Combine(folder, $".settings-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            File.WriteAllText(temporary, JsonSerializer.Serialize(options));
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
+    }
+}
+
+internal sealed record QuickCaptureResult(bool Copied, string? SavedPath, string? CopyError, string? SaveError)
+{
+    internal bool AllSucceeded => (Copied || SavedPath is not null) && CopyError is null && SaveError is null;
+
+    internal string? StatusText()
+    {
+        var parts = new List<string>(4);
+        if (Copied) parts.Add("Image copied");
+        if (SavedPath is not null) parts.Add($"Saved {Path.GetFileName(SavedPath)}");
+        if (CopyError is not null) parts.Add(CopyError);
+        if (SaveError is not null) parts.Add(SaveError);
+        return parts.Count == 0 ? null : string.Join(" · ", parts);
+    }
+}
+
+internal static class QuickCapture
+{
+    internal static QuickCaptureResult Run(Image image, QuickCaptureOptions options, Action<Image> copy)
+    {
+        bool copied = false;
+        string? saved = null, copyError = null, saveError = null;
+        if (options.CopyImage)
+        {
+            try
+            {
+                copy(image);
+                copied = true;
+            }
+            catch (ExternalException)
+            {
+                copyError = "Clipboard busy. Use Copy image to retry.";
+            }
+        }
+
+        if (options.SavePng)
+        {
+            if (string.IsNullOrWhiteSpace(options.Folder) || !Directory.Exists(options.Folder))
+            {
+                saveError = "Save folder unavailable. Choose a folder or use Save PNG.";
+            }
+            else
+            {
+                try
+                {
+                    string suffix = Guid.NewGuid().ToString("N")[..8];
+                    string path = Path.Combine(options.Folder, $"SharpCap-{DateTime.Now:yyyyMMdd-HHmmssfff}-{suffix}.png");
+                    CaptureImage.SavePng(image, path, overwrite: false);
+                    saved = path;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ExternalException or ArgumentException)
+                {
+                    saveError = "Could not save to the capture folder. Use Save PNG to retry.";
+                }
+            }
+        }
+
+        return new(copied, saved, copyError, saveError);
+    }
+}

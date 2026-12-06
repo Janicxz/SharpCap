@@ -9,6 +9,7 @@ internal static class Program
     {
         bool smoke = args is ["--smoke-test"];
         bool desktopSmoke = args is ["--desktop-smoke-test"];
+        bool quickSmoke = args is ["--quick-capture-smoke-test"];
         try
         {
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
@@ -27,12 +28,19 @@ internal static class Program
                 return 0;
             }
 
+            if (quickSmoke)
+            {
+                QuickCaptureSmoke.Run();
+                Console.WriteLine("SharpCap quick capture smoke: PASS (real clipboard, PNG save, settings and failure isolation)");
+                return 0;
+            }
+
             Application.Run(new CaptureForm());
             return 0;
         }
-        catch (Exception ex) when (smoke || desktopSmoke)
+        catch (Exception ex) when (smoke || desktopSmoke || quickSmoke)
         {
-            Console.Error.WriteLine($"SharpCap {(desktopSmoke ? "desktop smoke" : "smoke")}: FAIL ({ex})");
+            Console.Error.WriteLine($"SharpCap {(desktopSmoke ? "desktop smoke" : quickSmoke ? "quick capture smoke" : "smoke")}: FAIL ({ex})");
             return 1;
         }
     }
@@ -65,7 +73,7 @@ internal static class CaptureImage
         return image.Clone(area, image.PixelFormat);
     }
 
-    public static void SavePng(Image image, string path)
+    public static void SavePng(Image image, string path, bool overwrite = true)
     {
         // Encode next to the destination and replace it only after the PNG is complete.
         string fullPath = Path.GetFullPath(path);
@@ -74,7 +82,7 @@ internal static class CaptureImage
         {
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 image.Save(stream, ImageFormat.Png);
-            File.Move(temporary, fullPath, overwrite: true);
+            File.Move(temporary, fullPath, overwrite: overwrite);
         }
         finally
         {
@@ -117,7 +125,7 @@ internal static class Smoke
                 decoded.GetPixel(0, 0).ToArgb() != Color.DeepPink.ToArgb())
                 throw new InvalidDataException("PNG dimensions, format or pixels did not round-trip.");
 
-            using var form = new CaptureForm(enableTray: false);
+            using var form = new CaptureForm(enableTray: false, loadSettings: false);
             form.SetPreview(new Bitmap(decoded));
             if (form.Handle == IntPtr.Zero)
                 throw new InvalidOperationException("The native WinForms window handle could not be created.");
