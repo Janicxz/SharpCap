@@ -16,6 +16,7 @@ internal sealed class CaptureForm : Form
     private readonly Button upload = new() { Text = "Upload…", AutoSize = true, Enabled = false };
     private readonly Button copy = new() { Text = "Copy image", AutoSize = true, Enabled = false };
     private readonly Button save = new() { Text = "Save As…", AutoSize = true, Enabled = false };
+    private readonly ExplorerHandoff explorerHandoff = new(new RegistryExplorerVerbStore());
     private readonly CaptureWorkflow captureWorkflow = new(CaptureImage.PrimaryScreen);
     private readonly CaptureFeedback captureFeedback = new();
     private readonly string? feedbackPath;
@@ -128,6 +129,9 @@ internal sealed class CaptureForm : Form
 
         if (enableTray)
         {
+            var explorer = new Button { Text = "Explorer menu…", AutoSize = true };
+            buttons.Controls.Add(explorer);
+            explorer.Click += (_, _) => ConfigureExplorerMenu();
             var minimize = new Button { Text = "Minimize to tray", AutoSize = true };
             buttons.Controls.Add(minimize);
             minimize.Click += (_, _) => WindowState = FormWindowState.Minimized;
@@ -406,6 +410,81 @@ internal sealed class CaptureForm : Form
         };
         if (ShowCaptureDialog(() => picker.ShowDialog(this)) == DialogResult.OK)
             TryImportImage(picker.FileName);
+    }
+
+    internal async Task<ImageOpenResponse> OpenForwardedImageAsync(string path, CancellationToken token)
+    {
+        if (IsDisposed || !IsHandleCreated)
+            return ImageOpenResponse.Busy;
+        var response = new TaskCompletionSource<ImageOpenResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (token.IsCancellationRequested || IsDisposed || capturing || modalBusy)
+                {
+                    response.TrySetResult(ImageOpenResponse.Busy);
+                    return;
+                }
+                try
+                {
+                    bool opened = TryImportImage(path);
+                    ShowWindow();
+                    response.TrySetResult(opened ? ImageOpenResponse.Opened : ImageOpenResponse.Rejected);
+                }
+                catch (Exception)
+                {
+                    status.Text = "SharpCap could not open the forwarded image.";
+                    response.TrySetResult(ImageOpenResponse.Rejected);
+                }
+            });
+            return await response.Task.WaitAsync(token).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException)
+        {
+            return ImageOpenResponse.Busy;
+        }
+    }
+
+    private void ConfigureExplorerMenu()
+    {
+        try
+        {
+            bool installed = explorerHandoff.IsRegistered();
+            string prompt = installed
+                ? "Remove Open in SharpCap from Explorer for your Windows account?"
+                : "Add Open in SharpCap to the right-click menu for PNG and JPEG files? This only affects your Windows account and can be undone here.";
+            modalBusy = true;
+            DialogResult answer;
+            try
+            {
+                answer = MessageBox.Show(this, prompt, "Explorer menu",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+            }
+            finally
+            {
+                modalBusy = false;
+            }
+            if (installed && answer == DialogResult.Yes)
+            {
+                explorerHandoff.Disable();
+                status.Text = "Removed SharpCap's Explorer menu entries.";
+            }
+            else if (!installed && answer == DialogResult.Yes)
+            {
+                explorerHandoff.Enable(Environment.ProcessPath ?? "");
+                status.Text = "Open in SharpCap is available in Explorer (under Show more options on Windows 11).";
+            }
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            status.Text = "Could not update the Explorer menu for this Windows account. No other application's menu was changed.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            status.Text = ex.Message;
+        }
     }
 
     internal bool TryImportDroppedImage(IDataObject? data)
