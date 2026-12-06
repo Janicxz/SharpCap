@@ -35,6 +35,14 @@ internal static class FeedbackSmoke
         feedback.Record(CaptureOutcome.Saved, new(false, true), notices.Add, sounds.Add);
         Check(notices.Count == 2 && sounds is [true, false], "Sound must work without a banner.");
 
+        var shareFeedback = new CaptureFeedback(clock);
+        var shareBanners = new List<FeedbackNotice>();
+        shareFeedback.Record(CaptureOutcome.UploadCancelled, both, shareBanners.Add);
+        Check(shareBanners.Count == 0, "Cancelled uploads must be silent.");
+        shareFeedback.Record(CaptureOutcome.UploadCompleted, both, shareBanners.Add);
+        Check(shareBanners is [{ Warning: false }] &&
+            shareFeedback.Diagnostics().Any(line => line.EndsWith("Upload cancelled.", StringComparison.Ordinal)),
+            "Upload feedback should record only a categorized outcome.");
         string history = string.Join("\n", feedback.Diagnostics());
         Check(history.Contains("Capture cancelled.", StringComparison.Ordinal), "Cancellation should be logged.");
         Check(!history.Contains(privatePath, StringComparison.Ordinal) && !history.Contains(privateDetail, StringComparison.Ordinal)

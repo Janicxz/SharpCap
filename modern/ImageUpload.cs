@@ -92,7 +92,7 @@ internal sealed class CustomHttpsUploader : IImageUploader
                 return Failed(UploadFailure.AuthenticationRejected);
             if (!response.IsSuccessStatusCode) return Failed(UploadFailure.ServerRejected);
 
-            Uri? shareUrl = await ReadShareUrlAsync(response.Content, limit.Token).ConfigureAwait(false);
+            Uri? shareUrl = await ReadShareUrlAsync(response.Content, bearerToken, limit.Token).ConfigureAwait(false);
             return shareUrl is null ? Failed(UploadFailure.InvalidResponse) : new(shareUrl, UploadFailure.None);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -106,7 +106,7 @@ internal sealed class CustomHttpsUploader : IImageUploader
         }
     }
 
-    private async Task<Uri?> ReadShareUrlAsync(HttpContent content, CancellationToken cancellationToken)
+    internal static async Task<Uri?> ReadShareUrlAsync(HttpContent content, string? bearerToken, CancellationToken cancellationToken)
     {
         string? mediaType = content.Headers.ContentType?.MediaType;
         if (mediaType is null || (!mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase) &&
@@ -148,7 +148,7 @@ internal sealed class CustomHttpsUploader : IImageUploader
         }
     }
 
-    private static bool TryHttpsUri(string? value, out Uri? uri)
+    internal static bool TryHttpsUri(string? value, out Uri? uri)
     {
         uri = null;
         if (value is null || value.Length > 4096 || value.Any(c => char.IsControl(c) || char.IsWhiteSpace(c) || c == '\\') ||

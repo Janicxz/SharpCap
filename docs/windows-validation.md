@@ -19,3 +19,12 @@ Use an ordinary Windows account with no admin rights. Open a simple high-contras
 5. Set both **After capture** actions, capture a region, and paste into Paint. Check the PNG in the chosen folder. Cancel the next capture, then restart SharpCap to verify the settings persist.
 6. Minimize to tray, reopen it there, and repeat capture from the menu. Quit and verify the tray entry is gone.
 7. Repeat at 100% and 150% scaling. Record Windows version and display configuration when reporting a mismatch.
+
+## Hands-on parity checks beyond CI
+
+- **Shortcuts:** Enable both global hotkeys and press them while Notepad is focused. Check changes and conflicts, then disable them and confirm the same keys no longer capture anything.
+- **Window and display selection:** Use monitors on different scaling, with one on the left of the primary display. Capture each direction across the boundary, click a highlighted frontmost window, and cancel with Esc and right-click. Compare where the highlight appeared with the resulting pixels. Don't use private screen content as a fixture.
+- **File handoff:** Add the Explorer entry and open a test PNG with Unicode and spaces while SharpCap is already in the tray. Check that the existing window opens without a second instance and that no quick actions fire. Remove the entry and confirm it is gone.
+- **Feedback:** With “Do not disturb” off, opt into banners and sounds independently. Capture from the tray, verify that feedback doesn't steal focus, and make sure cancellation stays quiet. Confirm no paths, links or credentials appear in diagnostics.
+- **Sharing:** Use a test image and a service you control, rather than a personal screenshot. Check that upload and optional shortening are deliberate, the clipboard changes only when asked, and a failed shortener leaves the original link intact.
+- **Sign-in and install:** Use a disposable Windows account for the opt-in startup cycle, the per-user installer, its upgrade, and uninstall. Use the published checksums before opening the downloaded files. The hosted install tests do not verify a real user's shell preferences or logon behavior.

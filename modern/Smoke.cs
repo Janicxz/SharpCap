@@ -32,6 +32,7 @@ internal static class Smoke
         ImageImportSmoke.Run();
         FeedbackSmoke.Run();
         Task.Run(UploadContractSmoke.RunAsync).GetAwaiter().GetResult();
+        Task.Run(LinkShorteningSmoke.RunAsync).GetAwaiter().GetResult();
         UpdateSmoke.Run();
         StartupSmoke.Run();
         Task.Run(ImageHandoffSmoke.Run).GetAwaiter().GetResult();
