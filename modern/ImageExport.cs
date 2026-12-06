@@ -6,26 +6,46 @@ namespace SharpCap;
 internal enum ExportFormat
 {
     Png,
-    Jpeg
+    Jpeg,
+    Bmp,
+    Gif,
+    Tiff,
 }
 
 internal sealed record ImageExportOptions(ExportFormat Format = ExportFormat.Png, int JpegQuality = 90, bool DropShadow = false)
 {
     internal ImageExportOptions Normalized() => this with
     {
-        Format = Format == ExportFormat.Jpeg ? ExportFormat.Jpeg : ExportFormat.Png,
+        Format = Enum.IsDefined(Format) ? Format : ExportFormat.Png,
         JpegQuality = Math.Clamp(JpegQuality, 1, 100),
     };
 
-    internal string Extension => Format == ExportFormat.Jpeg ? "jpg" : "png";
-    internal string Filter => Format == ExportFormat.Jpeg ? "JPEG image (*.jpg;*.jpeg)|*.jpg;*.jpeg" : "PNG image (*.png)|*.png";
+    internal string Extension => Format switch
+    {
+        ExportFormat.Jpeg => "jpg",
+        ExportFormat.Bmp => "bmp",
+        ExportFormat.Gif => "gif",
+        ExportFormat.Tiff => "tif",
+        _ => "png",
+    };
+    internal string Filter => Format switch
+    {
+        ExportFormat.Jpeg => "JPEG image (*.jpg;*.jpeg)|*.jpg;*.jpeg",
+        ExportFormat.Bmp => "Bitmap image (*.bmp)|*.bmp",
+        ExportFormat.Gif => "GIF image (*.gif)|*.gif",
+        ExportFormat.Tiff => "TIFF image (*.tif;*.tiff)|*.tif;*.tiff",
+        _ => "PNG image (*.png)|*.png",
+    };
 
     internal bool AcceptsPath(string path)
     {
-        var extension = Path.GetExtension(path);
-        return Format == ExportFormat.Jpeg
-            ? extension.Equals(".jpg", StringComparison.OrdinalIgnoreCase) || extension.Equals(".jpeg", StringComparison.OrdinalIgnoreCase)
-            : extension.Equals(".png", StringComparison.OrdinalIgnoreCase);
+        var ext = Path.GetExtension(path);
+        return (Format switch
+        {
+            ExportFormat.Jpeg => new[] { ".jpg", ".jpeg" },
+            ExportFormat.Tiff => new[] { ".tif", ".tiff" },
+            _ => new[] { "." + Extension },
+        }).Contains(ext, StringComparer.OrdinalIgnoreCase);
     }
 }
 
@@ -62,14 +82,22 @@ internal static class ImageExport
     {
         // If a transform is needed, render it onto a disposable copy. The preview
         // and clipboard retain the source pixels regardless of the export options.
-        using Bitmap? rendered = options.DropShadow || options.Format == ExportFormat.Jpeg
-            ? Render(image, options.DropShadow, options.Format == ExportFormat.Jpeg)
+        bool opaque = options.Format is ExportFormat.Jpeg or ExportFormat.Bmp;
+        using Bitmap? rendered = options.DropShadow || opaque
+            ? Render(image, options.DropShadow, opaque)
             : null;
         Image output = rendered ?? image;
 
-        if (options.Format == ExportFormat.Png)
+        if (options.Format != ExportFormat.Jpeg)
         {
-            output.Save(stream, ImageFormat.Png);
+            ImageFormat format = options.Format switch
+            {
+                ExportFormat.Bmp => ImageFormat.Bmp,
+                ExportFormat.Gif => ImageFormat.Gif,
+                ExportFormat.Tiff => ImageFormat.Tiff,
+                _ => ImageFormat.Png,
+            };
+            output.Save(stream, format);
             return;
         }
 
