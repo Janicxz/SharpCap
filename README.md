@@ -6,9 +6,9 @@ This is a separate project from the astronomy application of the same name.
 
 ## Download
 
-Grab the [latest Windows x64 ZIP](https://github.com/Janicxz/SharpCap/releases/latest), extract the whole folder, and open **SharpCap.exe**. The runtime comes with it; no installer required.
+From the [latest Windows x64 release](https://github.com/Janicxz/SharpCap/releases/latest), choose the per-user **Setup.exe** or extract the portable ZIP and open **SharpCap.exe**. Both include the runtime; the ZIP does not install anything. The installer does not need administrator access by default. These builds are not code-signed; check the published SHA-256 before running a download.
 
-Pull requests produce a downloadable test build in the Windows Actions run. Once a PR is merged, the tested ZIP and its SHA-256 checksum are published under Releases.
+Pull requests produce downloadable test builds in the Windows Actions run. A successful merge publishes the tested installer and ZIP with their SHA-256 checksums.
 
 ## Quick start
 
@@ -29,7 +29,7 @@ dotnet run --project modern/SharpCap.csproj -c Release
 - **Upload…** is for a compatible HTTPS endpoint you configure yourself. SharpCap sends only the preview, only after you click Upload. [Endpoint requirements](docs/upload.md) describe the request and response.
 - **Minimize to tray** hides the window but keeps quick actions available. A successful tray capture with a quick action enabled leaves the window hidden. Closing the window quits the app.
 
-Capture and clipboard access happen only when you choose those commands. The opt-in quick actions run only after a successful screen or region capture, never on a cancelled selection or when pasting an existing image. There is no default upload service, automatic updater, keyboard hook, or installer. Global shortcuts are explicitly registered with Windows. **Check for updates…** contacts GitHub only when clicked and never downloads or installs a build on its own. **Windows startup…** can explicitly opt the current Windows account into opening SharpCap at sign-in, or turn it off again. Current limitations include the full-screen button targeting the primary display and no guarantee of capturing protected video, exclusive fullscreen apps, hidden window content, or the Windows secure desktop.
+Capture and clipboard access happen only when you choose those commands. The opt-in quick actions run only after a successful screen or region capture, never on a cancelled selection or when pasting an existing image. There is no default upload service, automatic updater or keyboard hook. Global shortcuts are explicitly registered with Windows. **Check for updates…** contacts GitHub only when clicked and never downloads or installs a build on its own. **Windows startup…** can explicitly opt the current Windows account into opening SharpCap at sign-in, or turn it off again. Current limitations include the full-screen button targeting the primary display and no guarantee of capturing protected video, exclusive fullscreen apps, hidden window content, or the Windows secure desktop.
 
 ## Build and test
 

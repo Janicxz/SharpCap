@@ -56,7 +56,35 @@ jobs:
 
           $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           [IO.File]::WriteAllText((Join-Path $deliver 'SHA256SUMS.txt'), "$hash  SharpCap-Windows-x64.zip`n", [Text.Encoding]::ASCII)
-      - name: Upload the tested ZIP and checksum
+      - name: Provision the pinned Inno Setup compiler
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tool = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          $install = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4'
+          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $tool
+          $expected = 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c'
+          if ((Get-FileHash -LiteralPath $tool -Algorithm SHA256).Hash -ne $expected) { throw 'Inno Setup compiler package digest mismatch.' }
+          $process = Start-Process -FilePath $tool -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS',"/DIR=`"$install`"") -WindowStyle Hidden -PassThru
+          if (!$process.WaitForExit(90000)) {
+            Stop-Process -Id $process.Id -ErrorAction SilentlyContinue
+            throw 'Inno Setup compiler installation timed out.'
+          }
+          $compiler = Join-Path $install 'ISCC.exe'
+          if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'Pinned Inno Setup compiler was not installed.' }
+          "SHARPCAP_ISCC=$compiler" | Out-File -LiteralPath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build and verify the per-user Windows installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $package = Join-Path $env:RUNNER_TEMP 'sharpcap-package'
+          $deliver = Join-Path $env:RUNNER_TEMP 'sharpcap-assets'
+          $number = [int]$env:GITHUB_RUN_NUMBER
+          ./installer/Test-Installer.ps1 -PublishDir $package -BuildNumber $number
+          $setup = ./installer/Build-Installer.ps1 -PublishDir $package -OutputDir $deliver -BuildNumber $number
+          $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::AppendAllText((Join-Path $deliver 'SHA256SUMS.txt'), "$hash  SharpCap-Windows-x64-Setup.exe`n", [Text.Encoding]::ASCII)
+      - name: Upload the tested ZIP, installer, and checksums
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: SharpCap-Windows-x64
@@ -91,11 +119,11 @@ jobs:
           tag="build-${GITHUB_RUN_NUMBER}"
           if gh release view "$tag" >/dev/null 2>&1; then
             test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
-            gh release download "$tag" --dir published --pattern SharpCap-Windows-x64.zip --pattern SHA256SUMS.txt
+            gh release download "$tag" --dir published --pattern SharpCap-Windows-x64.zip --pattern SharpCap-Windows-x64-Setup.exe --pattern SHA256SUMS.txt
             cmp SHA256SUMS.txt published/SHA256SUMS.txt
             (cd published && sha256sum --strict -c SHA256SUMS.txt)
           else
-            printf 'Automated Windows x64 build for commit `%s`.\n\nExtract the ZIP and open **SharpCap.exe**. No installer or separate .NET runtime is required. Verify the ZIP with SHA256SUMS.txt.\n\n[Build and tests](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_SHA" "$GH_REPO" "$GITHUB_RUN_ID" > ../release-notes.md
-            gh release create "$tag" SharpCap-Windows-x64.zip SHA256SUMS.txt \
+            printf 'Automated Windows x64 build for commit `%s`.\n\nChoose the per-user installer or extract the portable ZIP and open **SharpCap.exe**. Neither requires a separate .NET runtime. Verify the download with SHA256SUMS.txt.\n\n[Build and tests](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_SHA" "$GH_REPO" "$GITHUB_RUN_ID" > ../release-notes.md
+            gh release create "$tag" SharpCap-Windows-x64.zip SharpCap-Windows-x64-Setup.exe SHA256SUMS.txt \
               --target "$GITHUB_SHA" --title "SharpCap Windows build $GITHUB_RUN_NUMBER" --notes-file ../release-notes.md
           fi
