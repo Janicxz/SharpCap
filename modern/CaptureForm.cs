@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Media;
 using System.Runtime.InteropServices;
 
 namespace SharpCap;
@@ -10,10 +11,16 @@ internal sealed class CaptureForm : Form
     private readonly ToolStripStatusLabel status = new("Ready. Captures stay on this PC.");
     private readonly Button screen = new() { Text = "Capture screen", AutoSize = true };
     private readonly Button region = new() { Text = "Capture region", AutoSize = true };
+    private readonly Button open = new() { Text = "Open image…", AutoSize = true };
     private readonly Button paste = new() { Text = "Paste image", AutoSize = true };
+    private readonly Button upload = new() { Text = "Upload…", AutoSize = true, Enabled = false };
     private readonly Button copy = new() { Text = "Copy image", AutoSize = true, Enabled = false };
     private readonly Button save = new() { Text = "Save As…", AutoSize = true, Enabled = false };
     private readonly CaptureWorkflow captureWorkflow = new(CaptureImage.PrimaryScreen);
+    private readonly CaptureFeedback captureFeedback = new();
+    private readonly string? feedbackPath;
+    private FeedbackOptions feedbackOptions;
+    private readonly ToolStripMenuItem? trayCopy;
     private readonly ContextMenuStrip? trayMenu;
     private readonly NotifyIcon? tray;
     private readonly CheckBox quickCopy = new() { Text = "Copy image after capture", AutoSize = true, Margin = new Padding(3, 7, 9, 3) };
@@ -41,6 +48,8 @@ internal sealed class CaptureForm : Form
         hotkeyOptions = hotkeySettingsPath is null ? CaptureHotkeyOptions.Defaults : CaptureHotkeySettings.Load(hotkeySettingsPath);
         regionAccentPath = settingsPath is null ? null : RegionAccent.PathFor(settingsPath);
         if (regionAccentPath is not null) regionAccent = RegionAccent.Load(regionAccentPath);
+        feedbackPath = loadSettings ? FeedbackOptions.DefaultPath : null;
+        feedbackOptions = feedbackPath is null ? new() : FeedbackOptions.Load(feedbackPath);
         Text = "SharpCap";
         MinimumSize = new Size(520, 360);
         ClientSize = new Size(840, 550);
@@ -58,7 +67,9 @@ internal sealed class CaptureForm : Form
         };
         var highlight = new Button { Text = "Highlight color…", AutoSize = true };
         highlight.Click += (_, _) => ChooseRegionAccent();
-        buttons.Controls.AddRange([screen, region, paste, copy, save, configureHotkeys, highlight]);
+        var feedback = new Button { Text = "Feedback…", AutoSize = true };
+        feedback.Click += (_, _) => OpenFeedback();
+        buttons.Controls.AddRange([screen, region, open, paste, copy, save, upload, configureHotkeys, highlight, feedback]);
         var quickButtons = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Padding = new Padding(6, 0, 6, 4), WrapContents = true, AccessibleName = "After capture" };
         quickButtons.Controls.Add(new Label { Text = "After capture:", AutoSize = true, Margin = new Padding(3, 8, 8, 3) });
@@ -97,7 +108,16 @@ internal sealed class CaptureForm : Form
 
         screen.Click += async (_, _) => await CaptureAsync(selectRegion: false);
         region.Click += async (_, _) => await CaptureAsync(selectRegion: true);
+        open.Click += (_, _) => ChooseImage();
+        preview.AllowDrop = true;
+        preview.DragEnter += (_, e) => e.Effect =
+            !capturing && (e.AllowedEffect & DragDropEffects.Copy) != 0 &&
+            e.Data?.GetDataPresent(DataFormats.FileDrop, autoConvert: false) == true
+                ? DragDropEffects.Copy : DragDropEffects.None;
+        preview.DragDrop += (_, e) => TryImportDroppedImage(e.Data);
+
         paste.Click += (_, _) => PasteImage();
+        upload.Click += (_, _) => OpenUpload();
         copy.Click += (_, _) => CopyImage();
         save.Click += (_, _) => SaveImage();
 
@@ -110,6 +130,11 @@ internal sealed class CaptureForm : Form
             trayMenu.Items.Add("Open SharpCap", null, (_, _) => ShowWindow());
             trayMenu.Items.Add("Capture screen", null, async (_, _) => await CaptureAsync(selectRegion: false));
             trayMenu.Items.Add("Capture region", null, async (_, _) => await CaptureAsync(selectRegion: true));
+            trayCopy = new ToolStripMenuItem("Copy last image", null, (_, _) =>
+            {
+                if (!capturing) CopyImage(fromTray: true);
+            }) { Enabled = false };
+            trayMenu.Items.Add(trayCopy);
             trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add("Exit", null, (_, _) => Close());
             tray = new NotifyIcon { Text = "SharpCap", Icon = SystemIcons.Application, ContextMenuStrip = trayMenu };
@@ -148,6 +173,7 @@ internal sealed class CaptureForm : Form
             if (screenshot is null)
             {
                 status.Text = "Region capture cancelled.";
+                ReportFeedback(CaptureOutcome.Cancelled);
                 stayHidden = true;
             }
             else
@@ -155,7 +181,11 @@ internal sealed class CaptureForm : Form
         }
         catch (Exception ex)
         {
-            if (!IsDisposed) status.Text = $"Capture failed: {ex.Message}";
+            if (!IsDisposed)
+            {
+                status.Text = $"Capture failed: {ex.Message}";
+                ReportFeedback(CaptureOutcome.CaptureFailed);
+            }
         }
         finally
         {
@@ -183,6 +213,7 @@ internal sealed class CaptureForm : Form
         var actions = QuickCapture.Run(bitmap, quickOptions, Clipboard.SetImage);
         if (actions.StatusText() is { } message)
             status.Text = message;
+        ReportFeedback(CaptureFeedback.FromQuickActions(actions));
         return actions.AllSucceeded;
     }
 
@@ -225,6 +256,33 @@ internal sealed class CaptureForm : Form
         modalBusy = true;
         try { return show(); }
         finally { modalBusy = false; }
+    }
+
+    private void ReportFeedback(CaptureOutcome outcome)
+    {
+        Action<FeedbackNotice>? banner = tray is { Visible: true } icon
+            ? notice => icon.ShowBalloonTip(3000, "SharpCap", notice.Text,
+                notice.Warning ? ToolTipIcon.Warning : ToolTipIcon.Info)
+            : null;
+        captureFeedback.Record(outcome, feedbackOptions, banner,
+            warning => (warning ? SystemSounds.Exclamation : SystemSounds.Asterisk).Play());
+    }
+
+    private void OpenFeedback()
+    {
+        using var dialog = new FeedbackDialog(feedbackOptions, captureFeedback.Diagnostics());
+        if (ShowCaptureDialog(() => dialog.ShowDialog(this)) != DialogResult.OK) return;
+        feedbackOptions = dialog.Selection;
+        if (feedbackPath is null) return;
+        try
+        {
+            feedbackOptions.Save(feedbackPath);
+            status.Text = "Capture feedback settings saved.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            status.Text = "These feedback settings could not be saved for next time.";
+        }
     }
 
     private void ChooseQuickFolder()
@@ -292,8 +350,57 @@ internal sealed class CaptureForm : Form
         var previous = preview.Image;
         preview.Image = bitmap;
         previous?.Dispose();
-        copy.Enabled = save.Enabled = true;
+        upload.Enabled = copy.Enabled = save.Enabled = true;
+        if (trayCopy is not null) trayCopy.Enabled = true;
         status.Text = $"Ready: {bitmap.Width} × {bitmap.Height} pixels.";
+    }
+
+    private void ChooseImage()
+    {
+        using var picker = new OpenFileDialog
+        {
+            Title = "Open an image in SharpCap",
+            Filter = ImageImport.FileFilter,
+            CheckFileExists = true,
+            Multiselect = false,
+            RestoreDirectory = true,
+        };
+        if (ShowCaptureDialog(() => picker.ShowDialog(this)) == DialogResult.OK)
+            TryImportImage(picker.FileName);
+    }
+
+    internal bool TryImportDroppedImage(IDataObject? data)
+    {
+        if (capturing) return false;
+        try
+        {
+            if (data is not null &&
+                data.TryGetData<string[]>(DataFormats.FileDrop, autoConvert: false, out var files) &&
+                files is [var path] && !string.IsNullOrWhiteSpace(path))
+                return TryImportImage(path);
+        }
+        catch (ExternalException)
+        {
+            status.Text = "The dropped file is no longer available.";
+            return false;
+        }
+        status.Text = "Drop one local PNG or JPEG at a time.";
+        return false;
+    }
+
+    internal bool TryImportImage(string path)
+    {
+        try
+        {
+            // Imported files only replace the preview; they never run capture actions.
+            SetPreview(ImageImport.Open(path));
+            return true;
+        }
+        catch (InvalidDataException ex)
+        {
+            status.Text = ex.Message;
+            return false;
+        }
     }
 
     private void PasteImage()
@@ -312,18 +419,31 @@ internal sealed class CaptureForm : Form
         }
     }
 
-    private void CopyImage()
+    private void CopyImage(bool fromTray = false)
     {
         if (preview.Image is not Image image) return;
         try
         {
             Clipboard.SetImage(image);
             status.Text = "Image copied to the clipboard.";
+            if (fromTray) ReportFeedback(CaptureOutcome.PreviewCopied);
         }
         catch (ExternalException)
         {
             status.Text = "The clipboard is busy or unavailable. Try again.";
+            if (fromTray)
+            {
+                ReportFeedback(CaptureOutcome.PreviewCopyFailed);
+                ShowWindow();
+            }
         }
+    }
+
+    private void OpenUpload()
+    {
+        if (preview.Image is not Image image) return;
+        using var dialog = new UploadDialog(image);
+        ShowCaptureDialog(() => dialog.ShowDialog(this));
     }
 
     private void SaveImage()
