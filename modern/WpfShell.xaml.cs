@@ -113,7 +113,7 @@ internal partial class WpfShell : W.Window
         WpfPages.Heading(page, "1. Take a screenshot");
         WpfPages.Paragraph(page, "Capture region lets you drag an area or click a highlighted window. Press Esc or right-click to cancel. Capture full screen takes your primary display.");
         WpfPages.Heading(page, "2. Copy or save");
-        WpfPages.Paragraph(page, "Pick an action on the Preview tab. Saving can copy the saved image and show a Windows notification. Set up automatic saving under Settings.");
+        WpfPages.Paragraph(page, "Pick an action on the Preview tab. Saving can copy the saved image and show a Windows notification. Change automatic saving under Settings.");
         WpfPages.Heading(page, "3. Open the gallery");
         WpfPages.Paragraph(page, "Press Ctrl+G, select a saved screenshot, or choose another local folder. Opening an image never triggers automatic save or upload.");
         WpfPages.Heading(page, "4. Use the capture shortcuts");

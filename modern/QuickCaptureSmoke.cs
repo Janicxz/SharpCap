@@ -17,23 +17,41 @@ internal static class QuickCaptureSmoke
             image.SetPixel(3, 5, Color.LimeGreen);
             string prefs = Path.Combine(root, "prefs.json");
 
-            var off = QuickCaptureSettings.Load(prefs);
-            Check(!off.CopyImage && !off.SavePng && off.CopySavedImage && off.Folder is null, "Missing settings must be off.");
+            var defaults = QuickCaptureSettings.Load(prefs);
+            Check(!defaults.CopyImage && defaults.SavePng && defaults.CopySavedImage && defaults.Folder is null,
+                "Missing settings must save automatically and copy the exported image.");
+            var off = defaults with { SavePng = false };
             var disabled = QuickCapture.Run(image, off, _ => throw new InvalidOperationException("Unexpected copy."));
             Check(disabled.StatusText() is null && Directory.GetFiles(root).Length == 0, "Disabled actions had side effects.");
             File.WriteAllText(prefs, "{");
-            Check(QuickCaptureSettings.Load(prefs) == off, "Corrupt settings must default to off.");
+            Check(QuickCaptureSettings.Load(prefs) == off, "Corrupt settings must not enable automatic output.");
             File.WriteAllText(prefs, """{"CopyImage":true,"SavePng":true}""");
             var legacy = QuickCaptureSettings.Load(prefs);
             Check(legacy.CopyImage && legacy.SavePng && legacy.CopySavedImage && legacy.Output.Format == ExportFormat.Png,
                 "Pre-format settings did not preserve quick saving as PNG.");
+            File.WriteAllText(prefs, """{"SavePng":false,"CopySavedImage":false,"Folder":"custom"}""");
+            var optedOut = QuickCaptureSettings.Load(prefs);
+            Check(!optedOut.SavePng && !optedOut.CopySavedImage && optedOut.Folder == "custom",
+                "Existing opt-outs and the selected folder must be preserved.");
             string defaultFolder = Path.Combine(root, "Pictures", "SharpCap");
             var idle = QuickCapture.Run(image, off, _ => throw new InvalidOperationException("Unexpected copy."), defaultFolder);
             Check(idle.SavedPath is null && !Directory.Exists(defaultFolder), "Disabled saving created the default folder.");
-            var defaultSave = QuickCapture.Run(image, off with { SavePng = true, CopySavedImage = false },
-                _ => throw new InvalidOperationException("Unexpected copy."), defaultFolder);
-            Check(defaultSave.SavedPath is not null && Path.GetDirectoryName(defaultSave.SavedPath) == defaultFolder &&
-                File.Exists(defaultSave.SavedPath), "First save did not create and use the default folder.");
+            var defaultSave = QuickCapture.Run(image, defaults, Clipboard.SetImage, defaultFolder);
+            Check(defaultSave.AllSucceeded && defaultSave.Copied && defaultSave.SavedPath is not null &&
+                Path.GetDirectoryName(defaultSave.SavedPath) == defaultFolder && File.Exists(defaultSave.SavedPath),
+                "First capture did not save to the default folder and copy the image.");
+            using (var clipboard = Clipboard.GetImage())
+            {
+                Check(clipboard is not null, "Default capture left no image on the Windows clipboard.");
+                using var bitmap = new Bitmap(clipboard!);
+                Verify(bitmap);
+            }
+            var notices = new List<FeedbackNotice>();
+            new CaptureFeedback().Record(CaptureFeedback.FromQuickActions(defaultSave),
+                FeedbackOptions.Load(Path.Combine(root, "feedback.json")), notices.Add);
+            Check(notices is [{ Text: "Image saved and copied to the clipboard.", Warning: false }],
+                "Default capture did not request its Windows notification.");
+
             Check(QuickCapture.Run(image, off with { SavePng = true, Folder = Path.Combine(root, "missing-custom") },
                 _ => throw new InvalidOperationException("Unexpected copy."), defaultFolder).SavedPath is null,
                 "A missing explicit folder silently fell back to the default.");
