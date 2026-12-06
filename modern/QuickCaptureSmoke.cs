@@ -18,14 +18,14 @@ internal static class QuickCaptureSmoke
             string prefs = Path.Combine(root, "prefs.json");
 
             var off = QuickCaptureSettings.Load(prefs);
-            Check(!off.CopyImage && !off.SavePng && off.Folder is null, "Missing settings must be off.");
+            Check(!off.CopyImage && !off.SavePng && off.CopySavedImage && off.Folder is null, "Missing settings must be off.");
             var disabled = QuickCapture.Run(image, off, _ => throw new InvalidOperationException("Unexpected copy."));
             Check(disabled.StatusText() is null && Directory.GetFiles(root).Length == 0, "Disabled actions had side effects.");
             File.WriteAllText(prefs, "{");
             Check(QuickCaptureSettings.Load(prefs) == off, "Corrupt settings must default to off.");
             File.WriteAllText(prefs, """{"CopyImage":true,"SavePng":true}""");
             var legacy = QuickCaptureSettings.Load(prefs);
-            Check(legacy.CopyImage && legacy.SavePng && legacy.Output.Format == ExportFormat.Png,
+            Check(legacy.CopyImage && legacy.SavePng && legacy.CopySavedImage && legacy.Output.Format == ExportFormat.Png,
                 "Pre-format settings did not preserve quick saving as PNG.");
             var both = new QuickCaptureOptions(true, true, root);
             QuickCaptureSettings.Save(prefs, both);
@@ -45,13 +45,17 @@ internal static class QuickCaptureSmoke
                 Verify(saved);
             }
 
-            var onlySave = QuickCapture.Run(image, both with { CopyImage = false }, _ => throw new InvalidOperationException("Unexpected copy."));
+            var onlySave = QuickCapture.Run(image, both with { CopyImage = false, CopySavedImage = false }, _ => throw new InvalidOperationException("Unexpected copy."));
             Check(!onlySave.Copied && onlySave.SavedPath is not null && onlySave.SavedPath != first.SavedPath &&
                 File.Exists(first.SavedPath), "A second save reused the first filename.");
 
             var busy = QuickCapture.Run(image, both, _ => throw new ExternalException());
             Check(!busy.AllSucceeded && busy.CopyError is not null && !busy.Copied && busy.SavedPath is not null, "Busy clipboard prevented saving.");
-            var missing = QuickCapture.Run(image, both with { Folder = Path.Combine(root, "missing") }, Clipboard.SetImage);
+            var failedSaveFolder = Path.Combine(root, "missing");
+            var noCopyAfterFailure = QuickCapture.Run(image, both with { CopyImage = false, Folder = failedSaveFolder },
+                _ => throw new InvalidOperationException("A failed save triggered a clipboard write."));
+            Check(!noCopyAfterFailure.Copied && noCopyAfterFailure.SaveError is not null, "A failed save was reported as copied.");
+            var missing = QuickCapture.Run(image, both with { Folder = failedSaveFolder }, Clipboard.SetImage);
             Check(missing.Copied && missing.SavedPath is null && missing.SaveError is not null, "Missing folder was not isolated from copy.");
             VerifyExport(root, prefs, image, both);
             VerifyRasterFormats(root, image);
@@ -71,7 +75,15 @@ internal static class QuickCaptureSmoke
         QuickCaptureSettings.Save(prefs, configured);
         Check(QuickCaptureSettings.Load(prefs) == configured, "Export options did not round-trip.");
 
-        var savedJpeg = QuickCapture.Run(fixture, configured, image => Verify((Bitmap)image));
+        var savedJpeg = QuickCapture.Run(fixture, configured with { CopyImage = false }, image =>
+        {
+            int pad = ImageExport.ShadowPadding;
+            Check(image.Size == new Size(fixture.Width + 2 * pad, fixture.Height + 2 * pad),
+                "Clipboard received the unexported capture instead of the saved image.");
+            using var savedCopy = new Bitmap(image);
+            Color matte = savedCopy.GetPixel(0, 0);
+            Check(matte.R > 220 && matte.G > 220 && matte.B > 220, "The clipboard missed the JPEG matte.");
+        });
         Check(savedJpeg.AllSucceeded && savedJpeg.SavedPath?.EndsWith(".jpg", StringComparison.Ordinal) == true,
             "The JPEG quick save did not use the correct extension.");
         using (var decoded = new Bitmap(savedJpeg.SavedPath!))

@@ -22,7 +22,8 @@ internal enum CaptureOutcome
     ShareLinkCopied,
 }
 
-internal sealed record FeedbackOptions(bool TrayNotifications = false, bool EventSounds = false)
+internal sealed record FeedbackOptions(bool TrayNotifications = false, bool EventSounds = false,
+    bool SavedImageNotifications = true)
 {
     internal static string DefaultPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SharpCap", "feedback.json");
@@ -92,7 +93,8 @@ internal sealed class CaptureFeedback(TimeProvider? clock = null)
         if (outcome is CaptureOutcome.Cancelled or CaptureOutcome.UploadCancelled)
             return;
 
-        bool show = options.TrayNotifications && showBanner is not null;
+        bool saved = outcome is CaptureOutcome.Saved or CaptureOutcome.SavedAndCopied or CaptureOutcome.SavedCopyFailed;
+        bool show = (saved ? options.SavedImageNotifications : options.TrayNotifications) && showBanner is not null;
         bool play = options.EventSounds && playSound is not null;
         if (!show && !play)
             return;
@@ -120,9 +122,9 @@ internal sealed class CaptureFeedback(TimeProvider? clock = null)
     {
         CaptureOutcome.PreviewReady => new("Capture ready in SharpCap.", false),
         CaptureOutcome.Copied => new("Capture copied to the clipboard.", false),
-        CaptureOutcome.Saved => new("Capture saved to the output folder.", false),
-        CaptureOutcome.SavedAndCopied => new("Capture saved and copied to the clipboard.", false),
-        CaptureOutcome.SavedCopyFailed => new("Capture saved, but clipboard copy failed.", true),
+        CaptureOutcome.Saved => new("Image saved.", false),
+        CaptureOutcome.SavedAndCopied => new("Image saved and copied to the clipboard.", false),
+        CaptureOutcome.SavedCopyFailed => new("Image saved, but clipboard copy failed.", true),
         CaptureOutcome.CopiedSaveFailed => new("Capture copied, but saving failed.", true),
         CaptureOutcome.OutputFailed => new("Capture ready, but the quick action failed.", true),
         CaptureOutcome.CaptureFailed => new("Capture failed.", true),

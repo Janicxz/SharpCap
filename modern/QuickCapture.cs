@@ -6,7 +6,7 @@ namespace SharpCap;
 // SavePng retains its original JSON name for existing preference files; it now enables saving in the selected format.
 internal sealed record QuickCaptureOptions(
     bool CopyImage = false, bool SavePng = false, string? Folder = null, ImageExportOptions? Export = null,
-    string? LastSavedFolder = null)
+    string? LastSavedFolder = null, bool CopySavedImage = true)
 {
     internal ImageExportOptions Output => (Export ?? new()).Normalized();
 }
@@ -66,19 +66,6 @@ internal static class QuickCapture
     {
         bool copied = false;
         string? saved = null, copyError = null, saveError = null;
-        if (options.CopyImage)
-        {
-            try
-            {
-                copy(image);
-                copied = true;
-            }
-            catch (ExternalException)
-            {
-                copyError = "Clipboard busy. Use Copy image to retry.";
-            }
-        }
-
         if (options.SavePng)
         {
             if (string.IsNullOrWhiteSpace(options.Folder) || !Directory.Exists(options.Folder))
@@ -102,6 +89,44 @@ internal static class QuickCapture
             }
         }
 
+        if (saved is not null && options.CopySavedImage)
+        {
+            copyError = CopySavedImage(saved, copy);
+            copied = copyError is null;
+        }
+        else if (options.CopyImage)
+        {
+            try
+            {
+                copy(image);
+                copied = true;
+            }
+            catch (ExternalException)
+            {
+                copyError = "Clipboard busy. Use Copy image to retry.";
+            }
+        }
+
         return new(copied, saved, copyError, saveError);
     }
+
+    internal static string? CopySavedImage(string path, Action<Image> copy)
+    {
+        try
+        {
+            using var saved = ScreenshotGallery.Open(path);
+            copy(saved);
+            return null;
+        }
+        catch (ExternalException)
+        {
+            return "Clipboard busy; the image was still saved.";
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or
+            ArgumentException or System.Security.SecurityException)
+        {
+            return "The image was saved, but SharpCap could not reopen it to copy it.";
+        }
+    }
+
 }

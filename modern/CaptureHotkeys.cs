@@ -14,7 +14,8 @@ internal readonly record struct HotkeyChord(HotkeyModifiers Modifiers, Keys Key)
         .Concat(Enumerable.Range((int)Keys.D0, 10).Select(value => (Keys)value))
         .Append(Keys.PrintScreen).ToArray();
 
-    internal bool IsValid => AvailableKeys.Contains(Key) && Modifiers != HotkeyModifiers.None &&
+    internal bool IsValid => AvailableKeys.Contains(Key) &&
+        (Modifiers != HotkeyModifiers.None || Key == Keys.PrintScreen) &&
         (Modifiers & ~(HotkeyModifiers.Control | HotkeyModifiers.Alt | HotkeyModifiers.Shift)) == 0 &&
         (Key < Keys.D0 || Key > Keys.Z || (Modifiers & (HotkeyModifiers.Control | HotkeyModifiers.Alt)) != 0);
 
@@ -37,15 +38,18 @@ internal readonly record struct HotkeyChord(HotkeyModifiers Modifiers, Keys Key)
 
 internal sealed record CaptureHotkeyOptions(bool Enabled, HotkeyChord Screen, HotkeyChord Region)
 {
-    internal static CaptureHotkeyOptions Defaults { get; } = new(false,
+    internal static CaptureHotkeyOptions Defaults { get; } = new(true,
         new(HotkeyModifiers.Control | HotkeyModifiers.Shift, Keys.F9),
-        new(HotkeyModifiers.Control | HotkeyModifiers.Shift, Keys.F10));
+        new(HotkeyModifiers.None, Keys.PrintScreen));
+
+    internal static HotkeyChord FallbackRegion { get; } =
+        new(HotkeyModifiers.Control | HotkeyModifiers.Shift, Keys.F10);
 
     internal string? Validate()
     {
         if (!Enabled) return null;
         if (!Screen.IsValid || !Region.IsValid)
-            return "Each shortcut needs a modifier; letters and digits need Ctrl or Alt.";
+            return "Only Print Screen can be used without a modifier; letters and digits need Ctrl or Alt.";
         if (Screen == Region)
             return "Screen and region capture must use different shortcuts.";
         return null;
@@ -63,11 +67,15 @@ internal static class CaptureHotkeySettings
         {
             var options = JsonSerializer.Deserialize<CaptureHotkeyOptions>(File.ReadAllText(path));
             return options is not null && options.Screen.IsValid && options.Region.IsValid && options.Screen != options.Region
-                ? options : CaptureHotkeyOptions.Defaults;
+                ? options : CaptureHotkeyOptions.Defaults with { Enabled = false };
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             return CaptureHotkeyOptions.Defaults;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or System.Security.SecurityException)
+        {
+            return CaptureHotkeyOptions.Defaults with { Enabled = false };
         }
     }
 
@@ -94,20 +102,49 @@ internal sealed class CaptureHotkeys : NativeWindow, IDisposable
 {
     private const int WmHotkey = 0x0312;
     private const uint ModNoRepeat = 0x4000;
+    private const int ErrorAccessDenied = 5;
     private const int ErrorHotkeyAlreadyRegistered = 1409;
     private readonly Dictionary<HotkeyChord, int> active = [];
     private readonly Action<bool> capture;
     private int nextId = 1;
-    private CaptureHotkeyOptions current = CaptureHotkeyOptions.Defaults;
+    private CaptureHotkeyOptions current = CaptureHotkeyOptions.Defaults with { Enabled = false };
+    private readonly Func<HotkeyChord, int?>? smokeRegistrationError;
 
-    internal CaptureHotkeys(Action<bool> capture)
+    internal string? RegistrationNotice => usingFallback
+        ? $"Print Screen is unavailable. Use {current.Region} for region capture."
+        : null;
+    private bool usingFallback;
+
+    internal CaptureHotkeys(Action<bool> capture, Func<HotkeyChord, int?>? smokeRegistrationError = null)
     {
         this.capture = capture;
+        this.smokeRegistrationError = smokeRegistrationError;
         CreateHandle(new CreateParams { Caption = "SharpCap hotkeys", Parent = new IntPtr(-3) }); // HWND_MESSAGE
     }
 
     internal string? Apply(CaptureHotkeyOptions options)
     {
+        string? failure = ApplyCore(options, out var failedChord, out int error);
+        if (failure is null)
+        {
+            usingFallback = false;
+            return null;
+        }
+        if (options != CaptureHotkeyOptions.Defaults || failedChord != options.Region ||
+            error is not (ErrorHotkeyAlreadyRegistered or ErrorAccessDenied))
+            return failure;
+
+        var fallback = options with { Region = CaptureHotkeyOptions.FallbackRegion };
+        if (ApplyCore(fallback, out _, out _) is { } fallbackFailure)
+            return $"Print Screen is unavailable. Fallback failed: {fallbackFailure}";
+        usingFallback = true;
+        return null;
+    }
+
+    private string? ApplyCore(CaptureHotkeyOptions options, out HotkeyChord failedChord, out int error)
+    {
+        failedChord = default;
+        error = 0;
         if (options.Validate() is { } problem) return problem;
         var desired = options.Enabled ? new[] { options.Screen, options.Region } : [];
         var staged = new Dictionary<HotkeyChord, int>();
@@ -122,9 +159,12 @@ internal sealed class CaptureHotkeys : NativeWindow, IDisposable
                 return "Too many shortcut changes in this session. Restart SharpCap and try again.";
             }
             int id = nextId++;
-            if (!RegisterHotKey(Handle, id, (uint)chord.Modifiers | ModNoRepeat, (uint)chord.Key))
+            int? simulatedError = smokeRegistrationError?.Invoke(chord);
+            if (simulatedError is not null ||
+                !RegisterHotKey(Handle, id, (uint)chord.Modifiers | ModNoRepeat, (uint)chord.Key))
             {
-                int error = Marshal.GetLastPInvokeError();
+                failedChord = chord;
+                error = simulatedError ?? Marshal.GetLastPInvokeError();
                 Release(staged.Values);
                 return error == ErrorHotkeyAlreadyRegistered
                     ? $"{chord} is already in use. Choose another shortcut."

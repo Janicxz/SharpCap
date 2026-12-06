@@ -52,7 +52,7 @@ internal sealed class HotkeyOptionsDialog : Form
         var regionRow = region.CreateRow();
         screenRow.Enabled = regionRow.Enabled = enable.Checked;
         enable.CheckedChanged += (_, _) => screenRow.Enabled = regionRow.Enabled = enable.Checked;
-        var help = new Label { Text = "Shortcuts work while SharpCap is open or in the tray.",
+        var help = new Label { Text = "Shortcuts work while SharpCap is open or in the tray. If Windows won’t register the default Print Screen shortcut, SharpCap tries Ctrl+Shift+F10 instead.",
             AutoSize = true, MaximumSize = new Size(425, 0), Margin = new Padding(3, 3, 3, 8) };
         var error = new Label { AutoSize = true, MaximumSize = new Size(405, 0),
             AccessibleName = "Shortcut registration error", ForeColor = SystemColors.HotTrack };

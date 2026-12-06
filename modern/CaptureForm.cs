@@ -25,6 +25,7 @@ internal sealed class CaptureForm : Form
     private readonly ContextMenuStrip? trayMenu;
     private readonly NotifyIcon? tray;
     private readonly CheckBox quickCopy = new() { Text = "Copy image after capture", AutoSize = true, Margin = new Padding(3, 7, 9, 3) };
+    private readonly CheckBox copySaved = new() { Text = "Copy saved image to clipboard", AutoSize = true };
     private readonly CheckBox quickSave = new() { Text = "Save PNG after capture", AutoSize = true, Margin = new Padding(3, 7, 9, 3) };
     private readonly Button quickFolder = new() { Text = "Choose folder…", AutoSize = true, AccessibleName = "Choose quick save folder" };
     private readonly Button openOutput = new() { Text = "Open output folder", AutoSize = true, Enabled = false };
@@ -53,7 +54,7 @@ internal sealed class CaptureForm : Form
         settingsPath = loadSettings ? captureSettingsPath ?? QuickCaptureSettings.DefaultPath : null;
         quickOptions = settingsPath is null ? new() : QuickCaptureSettings.Load(settingsPath);
         hotkeySettingsPath = loadSettings ? CaptureHotkeySettings.DefaultPath : null;
-        hotkeyOptions = hotkeySettingsPath is null ? CaptureHotkeyOptions.Defaults : CaptureHotkeySettings.Load(hotkeySettingsPath);
+        hotkeyOptions = hotkeySettingsPath is null ? CaptureHotkeyOptions.Defaults with { Enabled = false } : CaptureHotkeySettings.Load(hotkeySettingsPath);
         regionAccentPath = settingsPath is null ? null : RegionAccent.PathFor(settingsPath);
         if (regionAccentPath is not null) regionAccent = RegionAccent.Load(regionAccentPath);
         feedbackPath = loadSettings ? FeedbackOptions.DefaultPath : null;
@@ -69,8 +70,11 @@ internal sealed class CaptureForm : Form
         configureHotkeys.Click += (_, _) => ConfigureHotkeys();
         Shown += (_, _) =>
         {
-            if (hotkeyOptions.Enabled && ApplyHotkeyRegistrations(hotkeyOptions) is { } problem)
+            if (!loadSettings || !hotkeyOptions.Enabled) return;
+            if (ApplyHotkeyRegistrations(hotkeyOptions) is { } problem)
                 status.Text = $"Hotkeys not active: {problem}";
+            else if (hotkeys?.RegistrationNotice is { } notice)
+                status.Text = notice;
         };
         var highlight = new Button { Text = "Highlight color…", AutoSize = true };
         highlight.Click += (_, _) => ChooseRegionAccent();
@@ -81,6 +85,10 @@ internal sealed class CaptureForm : Form
         quickCopy.CheckedChanged += (_, _) =>
         {
             if (!updatingQuickOptions) ChangeQuickOptions(quickOptions with { CopyImage = quickCopy.Checked });
+        };
+        copySaved.CheckedChanged += (_, _) =>
+        {
+            if (!updatingQuickOptions) ChangeQuickOptions(quickOptions with { CopySavedImage = copySaved.Checked });
         };
         quickSave.CheckedChanged += (_, _) =>
         {
@@ -108,7 +116,7 @@ internal sealed class CaptureForm : Form
         var explorer = new Button { Text = "Explorer menu…", AutoSize = true, Enabled = enableTray };
         explorer.Click += (_, _) => ConfigureExplorerMenu();
         settingsWindow = new SettingsWindow(
-            [quickCopy, quickSave, quickFolder, exportOptions, configureHotkeys, highlight],
+            [quickCopy, quickSave, quickFolder, exportOptions, configureHotkeys, highlight, copySaved],
             [feedback, explorer, startup, updates]);
         status.TextChanged += (_, _) =>
         {
@@ -503,7 +511,8 @@ internal sealed class CaptureForm : Form
             try
             {
                 if (hotkeySettingsPath is not null) CaptureHotkeySettings.Save(hotkeySettingsPath, options);
-                status.Text = options.Enabled ? $"Hotkeys active: {options.Screen} / {options.Region}." : "Global capture hotkeys disabled.";
+                status.Text = options.Enabled ? hotkeys?.RegistrationNotice ?? $"Hotkeys active: {options.Screen} / {options.Region}."
+                    : "Global capture hotkeys disabled.";
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -616,6 +625,7 @@ internal sealed class CaptureForm : Form
         updatingQuickOptions = true;
         quickCopy.Checked = quickOptions.CopyImage;
         quickSave.Checked = quickOptions.SavePng;
+        copySaved.Checked = quickOptions.CopySavedImage;
         quickSave.Text = $"Save {(quickOptions.Output.Format == ExportFormat.Jpeg ? "JPEG" : quickOptions.Output.Extension.ToUpperInvariant())} after capture";
         openOutput.Enabled = !string.IsNullOrWhiteSpace(quickOptions.Folder);
         quickFolder.Text = quickOptions.Folder is null ? "Choose folder…" : "Change folder…";
@@ -801,7 +811,10 @@ internal sealed class CaptureForm : Form
         {
             ImageExport.Save(image, dialog.FileName, output, overwrite: true);
             RememberSavedFolder(dialog.FileName);
-            status.Text = $"Saved {Path.GetFileName(dialog.FileName)}.";
+            string? copyProblem = quickOptions.CopySavedImage ? QuickCapture.CopySavedImage(dialog.FileName, Clipboard.SetImage) : null;
+            var saved = new QuickCaptureResult(quickOptions.CopySavedImage && copyProblem is null, dialog.FileName, copyProblem, null);
+            status.Text = saved.StatusText() ?? "Image saved.";
+            ReportFeedback(CaptureFeedback.FromQuickActions(saved));
         }
         catch (Exception ex)
         {
