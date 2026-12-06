@@ -42,7 +42,7 @@ jobs:
 
           $application = Join-Path $extracted 'SharpCap.exe'
           if (!(Test-Path -LiteralPath $application) -or !(Test-Path -LiteralPath (Join-Path $extracted 'coreclr.dll'))) { throw 'The zipped app or bundled runtime is missing.' }
-          foreach ($mode in @('smoke-test', 'desktop-smoke-test', 'quick-capture-smoke-test')) {
+          foreach ($mode in @('smoke-test', 'desktop-smoke-test', 'quick-capture-smoke-test', 'wpf-smoke-test')) {
             $stdout = Join-Path $env:RUNNER_TEMP "sharpcap-$mode.stdout"
             $stderr = Join-Path $env:RUNNER_TEMP "sharpcap-$mode.stderr"
             $p = Start-Process -FilePath $application -ArgumentList "--$mode" -WorkingDirectory $extracted -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru

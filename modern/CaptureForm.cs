@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace SharpCap;
 
-internal sealed class CaptureForm : Form
+internal sealed partial class CaptureForm : Form
 {
     private readonly PictureBox preview = new() { Name = "CapturePreview", Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom,
         BackColor = SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(28, 33, 43), AccessibleName = "Capture preview" };
@@ -47,7 +47,7 @@ internal sealed class CaptureForm : Form
     private readonly TabControl views = new() { Name = "MainViews", Dock = DockStyle.Fill };
     private readonly TabPage capturePage = new("Capture") { UseVisualStyleBackColor = true };
     private readonly TabPage previewPage = new("Preview") { UseVisualStyleBackColor = true };
-    private IWin32Window DialogOwner => settingsWindow is { Visible: true } ? settingsWindow : this;
+    private IWin32Window DialogOwner => shell?.NativeOwner ?? (settingsWindow is { Visible: true } ? settingsWindow : this);
 
     public CaptureForm(bool enableTray = true, string? captureSettingsPath = null, bool loadSettings = true)
     {
@@ -182,8 +182,8 @@ internal sealed class CaptureForm : Form
         {
             trayMenu = new ContextMenuStrip();
             trayMenu.Items.Add("Open SharpCap", null, (_, _) => ShowWindow());
-            trayMenu.Items.Add("Capture screen", null, async (_, _) => await CaptureAsync(selectRegion: false));
-            trayMenu.Items.Add("Capture region", null, async (_, _) => await CaptureAsync(selectRegion: true));
+            trayMenu.Items.Add("Capture screen", null, (_, _) => RequestCapture(selectRegion: false));
+            trayMenu.Items.Add("Capture region", null, (_, _) => RequestCapture(selectRegion: true));
             trayCopy = new ToolStripMenuItem("Copy last image", null, (_, _) =>
             {
                 if (!capturing) CopyImage(fromTray: true);
@@ -196,7 +196,7 @@ internal sealed class CaptureForm : Form
                 ShowWindow();
                 OpenSettings();
             });
-            trayMenu.Items.Add("Exit", null, (_, _) => Close());
+            trayMenu.Items.Add("Exit", null, (_, _) => { if (shell is not null) shell.Close(); else Close(); });
             tray = new NotifyIcon { Text = "SharpCap", Icon = SystemIcons.Application, ContextMenuStrip = trayMenu };
             tray.DoubleClick += (_, _) => ShowWindow();
             Shown += (_, _) => tray.Visible = true;
@@ -307,6 +307,7 @@ internal sealed class CaptureForm : Form
     private void OpenGallery()
     {
         if (capturing || modalBusy || IsDisposed) return;
+        if (shell is not null) { shell.OpenGallery(quickOptions.LastSavedFolder ?? quickOptions.Folder); return; }
         using var gallery = new GalleryWindow(quickOptions.LastSavedFolder ?? quickOptions.Folder);
         if (ShowCaptureDialog(() => gallery.ShowDialog(this)) != DialogResult.OK ||
             gallery.SelectedPath is not { } path)
@@ -341,6 +342,7 @@ internal sealed class CaptureForm : Form
     private void OpenHelp()
     {
         if (capturing || modalBusy || IsDisposed) return;
+        if (shell is not null) { shell.OpenGuide(); return; }
         using var help = new HelpWindow();
         ShowCaptureDialog(() => help.ShowDialog(this));
     }
@@ -350,13 +352,14 @@ internal sealed class CaptureForm : Form
         if (capturing || modalBusy || IsDisposed) return;
         int? build = ReleaseUpdates.ReadCurrentBuild(Path.Combine(AppContext.BaseDirectory, "BUILD-NUMBER.txt"));
         string version = build is > 0 ? $"Build {build}" : "Development build";
-        ShowCaptureDialog(() => MessageBox.Show(this, $"SharpCap\n{version}\n\nA local-first Windows screenshot tool.",
+        ShowCaptureDialog(() => MessageBox.Show(DialogOwner, $"SharpCap\n{version}\n\nA local-first Windows screenshot tool.",
             "About SharpCap", MessageBoxButtons.OK, MessageBoxIcon.Information));
     }
 
     private void OpenSettings()
     {
         if (capturing || modalBusy || IsDisposed) return;
+        if (shell is not null) { shell.OpenSettings(); return; }
         settingsWindow.Report("Changes apply as you make them.");
         ShowCaptureDialog(() => settingsWindow.ShowDialog(this));
     }
@@ -412,7 +415,7 @@ internal sealed class CaptureForm : Form
                 UpdateStatus.Current => "SharpCap is up to date.",
                 _ => "Could not check for a SharpCap update. Try again later.",
             };
-            if (release.Page is not null && settingsWindow.Visible &&
+            if (release.Page is not null && (settingsWindow.Visible || shell?.OwnedDialog is { IsVisible: true }) &&
                 ShowCaptureDialog(() => MessageBox.Show(DialogOwner, status.Text + "\n\nOpen the release page for the ZIP and SHA-256 checksum? Nothing will be installed.",
                     "SharpCap updates", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2))
                     == DialogResult.Yes)
@@ -431,6 +434,7 @@ internal sealed class CaptureForm : Form
     private void ShowWindow()
     {
         if (capturing) return;
+        if (shell is not null) { shell.ShowFromTray(); return; }
         WindowState = FormWindowState.Normal;
         Show();
         Activate();
@@ -439,10 +443,10 @@ internal sealed class CaptureForm : Form
     private async Task CaptureAsync(bool selectRegion)
     {
         if (capturing || modalBusy || IsDisposed) return;
-        bool startedInTray = tray is not null && !Visible;
+        bool startedInTray = tray is not null && !(shell?.IsVisible ?? Visible);
         bool stayHidden = false;
         capturing = true;
-        Hide();
+        if (shell is not null) shell.Hide(); else Hide();
         try
         {
             // Let the main window (or the tray menu) leave the compositor before copying pixels.
@@ -504,23 +508,25 @@ internal sealed class CaptureForm : Form
 
     private void ConfigureHotkeys()
     {
-        using var dialog = new HotkeyOptionsDialog(hotkeyOptions, options =>
-        {
-            if (ApplyHotkeyRegistrations(options) is { } problem) return problem;
-            hotkeyOptions = options;
-            try
-            {
-                if (hotkeySettingsPath is not null) CaptureHotkeySettings.Save(hotkeySettingsPath, options);
-                status.Text = options.Enabled ? hotkeys?.RegistrationNotice ?? $"Hotkeys active: {options.Screen} / {options.Region}."
-                    : "Global capture hotkeys disabled.";
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                status.Text = "Hotkey changes are active, but could not be saved for next time.";
-            }
-            return null;
-        });
+        using var dialog = new HotkeyOptionsDialog(hotkeyOptions, SaveHotkeyOptions);
         ShowCaptureDialog(() => dialog.ShowDialog(DialogOwner));
+    }
+
+    private string? SaveHotkeyOptions(CaptureHotkeyOptions options)
+    {
+        if (ApplyHotkeyRegistrations(options) is { } problem) return problem;
+        hotkeyOptions = options;
+        try
+        {
+            if (hotkeySettingsPath is not null) CaptureHotkeySettings.Save(hotkeySettingsPath, options);
+            status.Text = options.Enabled ? hotkeys?.RegistrationNotice ?? $"Hotkeys active: {options.Screen} / {options.Region}."
+                : "Global capture hotkeys disabled.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            status.Text = "Hotkey changes are active, but could not be saved for next time.";
+        }
+        return null;
     }
 
     private string? ApplyHotkeyRegistrations(CaptureHotkeyOptions options)
@@ -528,7 +534,7 @@ internal sealed class CaptureForm : Form
         try
         {
             if (options.Enabled)
-                hotkeys ??= new CaptureHotkeys(async selectRegion => await CaptureAsync(selectRegion));
+                hotkeys ??= new CaptureHotkeys(selectRegion => RequestCapture(selectRegion));
             return hotkeys?.Apply(options);
         }
         catch (System.ComponentModel.Win32Exception ex)
@@ -559,7 +565,12 @@ internal sealed class CaptureForm : Form
     {
         using var dialog = new FeedbackDialog(feedbackOptions, captureFeedback.Diagnostics());
         if (ShowCaptureDialog(() => dialog.ShowDialog(DialogOwner)) != DialogResult.OK) return;
-        feedbackOptions = dialog.Selection;
+        SaveFeedbackOptions(dialog.Selection);
+    }
+
+    private void SaveFeedbackOptions(FeedbackOptions value)
+    {
+        feedbackOptions = value;
         if (feedbackPath is null) return;
         try
         {
@@ -642,6 +653,7 @@ internal sealed class CaptureForm : Form
         upload.Enabled = copy.Enabled = save.Enabled = true;
         if (trayCopy is not null) trayCopy.Enabled = true;
         status.Text = $"Ready: {bitmap.Width} × {bitmap.Height} pixels.";
+        shell?.SetImage(bitmap);
     }
 
     private void ChooseImage()

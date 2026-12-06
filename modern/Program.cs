@@ -8,6 +8,7 @@ internal static class Program
         bool smoke = args is ["--smoke-test"];
         bool desktopSmoke = args is ["--desktop-smoke-test"];
         bool quickSmoke = args is ["--quick-capture-smoke-test"];
+        bool wpfSmoke = args is ["--wpf-smoke-test"];
         try
         {
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
@@ -33,6 +34,15 @@ internal static class Program
                 return 0;
             }
 
+            if (wpfSmoke)
+            {
+                WpfSmoke.Run();
+                Console.WriteLine("SharpCap WPF smoke: PASS (native shell, visible commands, preview and settings)");
+                return 0;
+            }
+
+            bool legacy = args.Length > 0 && args[0] == "--winforms";
+            if (legacy) args = args[1..];
             string? openPath = args is ["--open", var path] && !string.IsNullOrWhiteSpace(path) ? path : null;
             bool startup = args is ["--startup"];
             if (args.Length != 0 && openPath is null && !startup)
@@ -43,16 +53,16 @@ internal static class Program
                 return 2;
             }
 
-            return RunApplication(openPath, startup);
+            return RunApplication(openPath, startup, legacy);
         }
-        catch (Exception ex) when (smoke || desktopSmoke || quickSmoke)
+        catch (Exception ex) when (smoke || desktopSmoke || quickSmoke || wpfSmoke)
         {
-            Console.Error.WriteLine($"SharpCap {(desktopSmoke ? "desktop smoke" : quickSmoke ? "quick capture smoke" : "smoke")}: FAIL ({ex})");
+            Console.Error.WriteLine($"SharpCap {(desktopSmoke ? "desktop smoke" : quickSmoke ? "quick capture smoke" : wpfSmoke ? "WPF smoke" : "smoke")}: FAIL ({ex})");
             return 1;
         }
     }
 
-    private static int RunApplication(string? openPath, bool startup)
+    private static int RunApplication(string? openPath, bool startup, bool legacy)
     {
         try
         {
@@ -79,7 +89,23 @@ internal static class Program
             ImageOpenPipe? server = null;
             try
             {
-                var form = new CaptureForm();
+                if (!legacy)
+                {
+                    WindowsFormsSynchronizationContext.AutoInstall = false;
+                    var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnMainWindowClose };
+                    using var controller = new CaptureForm();
+                    var shell = new WpfShell(controller);
+                    shell.Loaded += (_, _) =>
+                    {
+                        if (server is not null) return;
+                        controller.AttachShell(shell, activateDesktopFeatures: true);
+                        server = new ImageOpenPipe(instanceName, controller.OpenForwardedImageAsync);
+                        if (openPath is not null) controller.TryImportImage(openPath);
+                    };
+                    return app.Run(shell);
+                }
+
+                using var form = new CaptureForm();
                 form.Shown += (_, _) => server ??= new ImageOpenPipe(instanceName, form.OpenForwardedImageAsync);
                 if (openPath is not null)
                     form.TryImportImage(openPath);
