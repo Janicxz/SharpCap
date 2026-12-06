@@ -1,0 +1,129 @@
+<Window x:Class="SharpCap.WpfShell" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SharpCap" Width="560" Height="470" MinWidth="490" MinHeight="417"
+        WindowStartupLocation="CenterScreen" Background="#EEF2F8" FontFamily="Segoe UI" FontSize="13"
+        AllowDrop="True">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="14,9"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="Foreground" Value="#17243B"/>
+            <Setter Property="BorderBrush" Value="#CAD4E4"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Surface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              RecognizesAccessKey="True"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="Opacity" Value=".84"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="#456EED"/>
+                                <Setter TargetName="Surface" Property="BorderThickness" Value="2"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Surface" Property="Opacity" Value=".68"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Surface" Property="Opacity" Value=".43"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <DockPanel>
+        <Menu DockPanel.Dock="Top" Background="#F8FAFD" Padding="4,2" x:Name="AppMenu">
+            <MenuItem Header="_File">
+                <MenuItem Header="_Open image…" InputGestureText="Ctrl+O" Click="OpenImage"/>
+                <MenuItem Header="_Save As…" InputGestureText="Ctrl+S" Click="SaveImage" x:Name="MenuSave"/>
+                <MenuItem Header="Open output _folder" Click="OutputFolder"/>
+                <Separator/>
+                <MenuItem Header="Se_ttings…" Click="Settings"/>
+                <MenuItem Header="E_xit" Click="Exit"/>
+            </MenuItem>
+            <MenuItem Header="_Capture">
+                <MenuItem Header="_Region" Click="CaptureRegion"/>
+                <MenuItem Header="_Primary screen" Click="CaptureScreen"/>
+                <MenuItem Header="_Paste image" InputGestureText="Ctrl+V" Click="PasteImage"/>
+            </MenuItem>
+            <MenuItem Header="_Gallery" InputGestureText="Ctrl+G" Click="Gallery"/>
+            <MenuItem Header="_Help">
+                <MenuItem Header="_Quick guide" InputGestureText="F1" Click="Help"/>
+                <MenuItem Header="_About SharpCap" Click="About"/>
+            </MenuItem>
+        </Menu>
+        <Border DockPanel.Dock="Top" x:Name="Brand" Background="#152643" Padding="19,11,19,10">
+            <Grid>
+                <StackPanel>
+                    <TextBlock Text="SharpCap" FontSize="25" Foreground="White" FontWeight="SemiBold"/>
+                    <TextBlock Text="Capture, save, and share screenshots" Foreground="#C5D4ED" Margin="0,1,0,0"/>
+                </StackPanel>
+                <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="#264167"
+                        CornerRadius="7" Padding="9,5">
+                    <TextBlock Text="LOCAL FIRST" Foreground="#EBF3FF" FontSize="10" FontWeight="Bold"/>
+                </Border>
+            </Grid>
+        </Border>
+        <Border DockPanel.Dock="Bottom" Background="#F8FAFD" BorderThickness="0,1,0,0"
+                BorderBrush="#DAE2EE" Padding="14,6">
+            <TextBlock x:Name="StatusText" TextTrimming="CharacterEllipsis" Foreground="#354660"
+                       AutomationProperties.Name="SharpCap status"/>
+        </Border>
+        <TabControl x:Name="WorkspaceTabs" Margin="14,10,14,9">
+            <TabItem Header="Capture" x:Name="CaptureTab">
+                <Grid Margin="14,10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="New screenshot" FontSize="21" FontWeight="SemiBold" Foreground="#17243B"/>
+                        <TextBlock Text="Select an area, pick a visible window, or capture your primary display."
+                                   TextWrapping="Wrap" Foreground="#465975" Margin="0,3,0,7"/>
+                    </StackPanel>
+                    <UniformGrid Grid.Row="1" Columns="2" Margin="0,1,0,6">
+                        <Button x:Name="RegionButton" Click="CaptureRegion" Background="#3159E6" Foreground="White" BorderBrush="#264CC9"
+                                Content="Capture region" FontSize="15" FontWeight="SemiBold" MinHeight="47"/>
+                        <Button x:Name="ScreenButton" Click="CaptureScreen" Content="Capture full screen" FontSize="15" MinHeight="47" Margin="0"/>
+                    </UniformGrid>
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" VerticalAlignment="Top">
+                        <Button x:Name="OpenButton" Click="OpenImage" Content="Open image…"/>
+                        <Button x:Name="PasteButton" Click="PasteImage" Content="Paste image"/>
+                        <Button x:Name="GalleryButton" Click="Gallery" Content="Gallery"/>
+                    </StackPanel>
+                    <DockPanel Grid.Row="3" Margin="0,8,0,0" LastChildFill="False">
+                        <Button x:Name="SettingsButton" Click="Settings" Content="Settings…"/>
+                        <Button Click="MinimizeToTray" DockPanel.Dock="Right" Content="Minimize to tray" Margin="0"/>
+                    </DockPanel>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Preview" x:Name="PreviewTab">
+                <DockPanel Margin="10">
+                    <UniformGrid DockPanel.Dock="Bottom" Columns="3" Margin="0,8,0,0">
+                        <Button x:Name="CopyButton" Click="CopyImage" Content="Copy image" IsEnabled="False"/>
+                        <Button x:Name="SaveButton" Click="SaveImage" Content="Save As…" IsEnabled="False"/>
+                        <Button x:Name="UploadButton" Click="Upload" Content="Upload…" Margin="0" IsEnabled="False"/>
+                    </UniformGrid>
+                    <Border Background="#1B2940" CornerRadius="8" Padding="5">
+                        <Grid>
+                            <TextBlock x:Name="EmptyPreview" Text="Capture, open, or paste an image to preview it."
+                                       Foreground="#DEE9FC" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Image x:Name="PreviewImage" Stretch="Uniform" AutomationProperties.Name="Capture preview"/>
+                        </Grid>
+                    </Border>
+                </DockPanel>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

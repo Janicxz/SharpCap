@@ -6,7 +6,7 @@ This is a separate project from the astronomy application of the same name.
 
 ## Download
 
-From the [latest Windows x64 release](https://github.com/Janicxz/SharpCap/releases/latest), choose the per-user **Setup.exe** or extract the portable ZIP and open **SharpCap.exe**. Both include the runtime; the ZIP does not install anything. The installer does not need administrator access by default. These builds are not code-signed; check the published SHA-256 before running a download.
+From the [latest Windows x64 release](https://github.com/Janicxz/SharpCap/releases/latest), choose the per-user **Setup.exe** or extract the portable ZIP and open **SharpCap.exe**. Both include the runtime; the ZIP does not install anything. The main window, Settings, Gallery and Quick guide use WPF. Run SharpCap.exe with the `--winforms` flag to open the legacy shell for troubleshooting. The region picker and some detailed dialogs still use the existing Windows Forms components while the migration continues. The installer does not need administrator access by default. These builds are not code-signed; check the published SHA-256 before running a download.
 
 Pull requests produce downloadable test builds in the Windows Actions run. A successful merge publishes the tested installer and ZIP with their SHA-256 checksums.
 
