@@ -93,13 +93,7 @@ internal sealed partial class CaptureForm : Form
         quickSave.CheckedChanged += (_, _) =>
         {
             if (updatingQuickOptions) return;
-            if (quickSave.Checked && string.IsNullOrWhiteSpace(quickOptions.Folder))
-            {
-                ChooseQuickFolder();
-                RefreshQuickOptions();
-            }
-            else
-                ChangeQuickOptions(quickOptions with { SavePng = quickSave.Checked });
+            ChangeQuickOptions(quickOptions with { SavePng = quickSave.Checked });
         };
         quickFolder.Click += (_, _) => ChooseQuickFolder();
         openOutput.Click += (_, _) => OpenOutputFolder();
@@ -307,8 +301,8 @@ internal sealed partial class CaptureForm : Form
     private void OpenGallery()
     {
         if (capturing || modalBusy || IsDisposed) return;
-        if (shell is not null) { shell.OpenGallery(quickOptions.LastSavedFolder ?? quickOptions.Folder); return; }
-        using var gallery = new GalleryWindow(quickOptions.LastSavedFolder ?? quickOptions.Folder);
+        if (shell is not null) { shell.OpenGallery(quickOptions.LastSavedFolder ?? quickOptions.OutputFolder); return; }
+        using var gallery = new GalleryWindow(quickOptions.LastSavedFolder ?? quickOptions.OutputFolder);
         if (ShowCaptureDialog(() => gallery.ShowDialog(this)) != DialogResult.OK ||
             gallery.SelectedPath is not { } path)
             return;
@@ -591,23 +585,18 @@ internal sealed partial class CaptureForm : Form
             UseDescriptionForTitle = true,
             ShowNewFolderButton = true,
         };
-        if (Directory.Exists(quickOptions.Folder))
-            picker.SelectedPath = quickOptions.Folder!;
+        if (Directory.Exists(quickOptions.OutputFolder))
+            picker.SelectedPath = quickOptions.OutputFolder;
         if (ShowCaptureDialog(() => picker.ShowDialog(DialogOwner)) == DialogResult.OK)
             ChangeQuickOptions(quickOptions with { SavePng = true, Folder = picker.SelectedPath });
     }
 
     private void OpenOutputFolder()
     {
-        if (!Directory.Exists(quickOptions.Folder))
-        {
-            status.Text = "Output folder unavailable. Choose a folder first.";
-            return;
-        }
-
         try
         {
-            using var process = Process.Start(new ProcessStartInfo(Path.GetFullPath(quickOptions.Folder!)) { UseShellExecute = true });
+            string folder = quickOptions.PrepareOutputFolder();
+            using var process = Process.Start(new ProcessStartInfo(Path.GetFullPath(folder)) { UseShellExecute = true });
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or ArgumentException or IOException)
         {
@@ -638,9 +627,9 @@ internal sealed partial class CaptureForm : Form
         quickSave.Checked = quickOptions.SavePng;
         copySaved.Checked = quickOptions.CopySavedImage;
         quickSave.Text = $"Save {(quickOptions.Output.Format == ExportFormat.Jpeg ? "JPEG" : quickOptions.Output.Extension.ToUpperInvariant())} after capture";
-        openOutput.Enabled = !string.IsNullOrWhiteSpace(quickOptions.Folder);
-        quickFolder.Text = quickOptions.Folder is null ? "Choose folder…" : "Change folder…";
-        quickHelp.SetToolTip(quickFolder, quickOptions.Folder ?? "Choose a folder for automatic image saves.");
+        openOutput.Enabled = true;
+        quickFolder.Text = "Change folder…";
+        quickHelp.SetToolTip(quickFolder, quickOptions.OutputFolder);
         updatingQuickOptions = false;
     }
 
@@ -816,8 +805,12 @@ internal sealed partial class CaptureForm : Form
     {
         if (preview.Image is not Image image) return;
         ImageExportOptions output = quickOptions.Output;
+        string initialFolder;
+        try { initialFolder = quickOptions.PrepareOutputFolder(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        { initialFolder = string.Empty; }
         using var dialog = new SaveFileDialog { Filter = output.Filter, DefaultExt = output.Extension,
-            AddExtension = true, FileName = $"SharpCap-{DateTime.Now:yyyyMMdd-HHmmss}.{output.Extension}" };
+            InitialDirectory = initialFolder, AddExtension = true, FileName = $"SharpCap-{DateTime.Now:yyyyMMdd-HHmmss}.{output.Extension}" };
         if (ShowCaptureDialog(() => dialog.ShowDialog(DialogOwner)) != DialogResult.OK) return;
         try
         {

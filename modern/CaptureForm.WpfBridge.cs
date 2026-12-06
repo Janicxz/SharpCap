@@ -63,10 +63,9 @@ internal sealed partial class CaptureForm
 
     internal void WpfSetQuick(bool copy, bool save, bool copySaved)
     {
-        if (save && string.IsNullOrWhiteSpace(quickOptions.Folder)) ChooseQuickFolder();
         ChangeQuickOptions(quickOptions with
         {
-            CopyImage = copy, CopySavedImage = copySaved, SavePng = save && !string.IsNullOrWhiteSpace(quickOptions.Folder)
+            CopyImage = copy, CopySavedImage = copySaved, SavePng = save
         });
     }
 

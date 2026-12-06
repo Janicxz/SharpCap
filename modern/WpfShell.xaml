@@ -1,7 +1,7 @@
 <Window x:Class="SharpCap.WpfShell" x:ClassModifier="internal"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="SharpCap" Width="560" Height="470" MinWidth="490" MinHeight="417"
+        Title="SharpCap" Width="530" Height="350" MinWidth="485" MinHeight="320"
         WindowStartupLocation="CenterScreen" Background="#EEF2F8" FontFamily="Segoe UI" FontSize="13"
         AllowDrop="True">
     <Window.Resources>
@@ -45,7 +45,7 @@
     <DockPanel>
         <Menu DockPanel.Dock="Top" Background="#F8FAFD" Padding="4,2" x:Name="AppMenu">
             <MenuItem Header="_File">
-                <MenuItem Header="_Open image…" InputGestureText="Ctrl+O" Click="OpenImage"/>
+                <MenuItem x:Name="MenuOpen" Header="_Open image…" InputGestureText="Ctrl+O" Click="OpenImage"/>
                 <MenuItem Header="_Save As…" InputGestureText="Ctrl+S" Click="SaveImage" x:Name="MenuSave"/>
                 <MenuItem Header="Open output _folder" Click="OutputFolder"/>
                 <Separator/>
@@ -55,7 +55,7 @@
             <MenuItem Header="_Capture">
                 <MenuItem Header="_Region" Click="CaptureRegion"/>
                 <MenuItem Header="_Primary screen" Click="CaptureScreen"/>
-                <MenuItem Header="_Paste image" InputGestureText="Ctrl+V" Click="PasteImage"/>
+                <MenuItem x:Name="MenuPaste" Header="_Paste image" InputGestureText="Ctrl+V" Click="PasteImage"/>
             </MenuItem>
             <MenuItem Header="_Gallery" InputGestureText="Ctrl+G" Click="Gallery"/>
             <MenuItem Header="_Help">
@@ -63,18 +63,6 @@
                 <MenuItem Header="_About SharpCap" Click="About"/>
             </MenuItem>
         </Menu>
-        <Border DockPanel.Dock="Top" x:Name="Brand" Background="#152643" Padding="19,11,19,10">
-            <Grid>
-                <StackPanel>
-                    <TextBlock Text="SharpCap" FontSize="25" Foreground="White" FontWeight="SemiBold"/>
-                    <TextBlock Text="Capture, save, and share screenshots" Foreground="#C5D4ED" Margin="0,1,0,0"/>
-                </StackPanel>
-                <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="#264167"
-                        CornerRadius="7" Padding="9,5">
-                    <TextBlock Text="LOCAL FIRST" Foreground="#EBF3FF" FontSize="10" FontWeight="Bold"/>
-                </Border>
-            </Grid>
-        </Border>
         <Border DockPanel.Dock="Bottom" Background="#F8FAFD" BorderThickness="0,1,0,0"
                 BorderBrush="#DAE2EE" Padding="14,6">
             <TextBlock x:Name="StatusText" TextTrimming="CharacterEllipsis" Foreground="#354660"
@@ -99,12 +87,8 @@
                                 Content="Capture region" FontSize="15" FontWeight="SemiBold" MinHeight="47"/>
                         <Button x:Name="ScreenButton" Click="CaptureScreen" Content="Capture full screen" FontSize="15" MinHeight="47" Margin="0"/>
                     </UniformGrid>
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" VerticalAlignment="Top">
-                        <Button x:Name="OpenButton" Click="OpenImage" Content="Open image…"/>
-                        <Button x:Name="PasteButton" Click="PasteImage" Content="Paste image"/>
-                        <Button x:Name="GalleryButton" Click="Gallery" Content="Gallery"/>
-                    </StackPanel>
                     <DockPanel Grid.Row="3" Margin="0,8,0,0" LastChildFill="False">
+                        <Button x:Name="GalleryButton" Click="Gallery" Content="Gallery"/>
                         <Button x:Name="SettingsButton" Click="Settings" Content="Settings…"/>
                         <Button Click="MinimizeToTray" DockPanel.Dock="Right" Content="Minimize to tray" Margin="0"/>
                     </DockPanel>

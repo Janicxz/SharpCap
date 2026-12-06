@@ -9,6 +9,31 @@ internal sealed record QuickCaptureOptions(
     string? LastSavedFolder = null, bool CopySavedImage = true)
 {
     internal ImageExportOptions Output => (Export ?? new()).Normalized();
+    internal string OutputFolder => ResolveOutputFolder();
+    internal bool UsesDefaultFolder => string.IsNullOrWhiteSpace(Folder);
+
+    private static string DefaultOutputFolder
+    {
+        get
+        {
+            string pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures, Environment.SpecialFolderOption.DoNotVerify);
+            if (string.IsNullOrWhiteSpace(pictures))
+                pictures = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Pictures");
+            return Path.Combine(pictures, "SharpCap");
+        }
+    }
+
+    internal string ResolveOutputFolder(string? defaultFolder = null) =>
+        UsesDefaultFolder ? defaultFolder ?? DefaultOutputFolder : Folder!;
+
+    // A configured but missing folder is not silently recreated or replaced.
+    internal string PrepareOutputFolder(string? defaultFolder = null)
+    {
+        string path = ResolveOutputFolder(defaultFolder);
+        if (UsesDefaultFolder) Directory.CreateDirectory(path);
+        else if (!Directory.Exists(path)) throw new DirectoryNotFoundException("The selected save folder is unavailable.");
+        return path;
+    }
 }
 
 internal static class QuickCaptureSettings
@@ -62,30 +87,24 @@ internal sealed record QuickCaptureResult(bool Copied, string? SavedPath, string
 
 internal static class QuickCapture
 {
-    internal static QuickCaptureResult Run(Image image, QuickCaptureOptions options, Action<Image> copy)
+    internal static QuickCaptureResult Run(Image image, QuickCaptureOptions options, Action<Image> copy, string? defaultFolder = null)
     {
         bool copied = false;
         string? saved = null, copyError = null, saveError = null;
         if (options.SavePng)
         {
-            if (string.IsNullOrWhiteSpace(options.Folder) || !Directory.Exists(options.Folder))
+            try
             {
-                saveError = "Save folder unavailable. Choose a folder or use Save As.";
+                string folder = options.PrepareOutputFolder(defaultFolder);
+                string suffix = Guid.NewGuid().ToString("N")[..8];
+                ImageExportOptions output = options.Output;
+                string path = Path.Combine(folder, $"SharpCap-{DateTime.Now:yyyyMMdd-HHmmssfff}-{suffix}.{output.Extension}");
+                ImageExport.Save(image, path, output, overwrite: false);
+                saved = path;
             }
-            else
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ExternalException or ArgumentException)
             {
-                try
-                {
-                    string suffix = Guid.NewGuid().ToString("N")[..8];
-                    ImageExportOptions output = options.Output;
-                    string path = Path.Combine(options.Folder, $"SharpCap-{DateTime.Now:yyyyMMdd-HHmmssfff}-{suffix}.{output.Extension}");
-                    ImageExport.Save(image, path, output, overwrite: false);
-                    saved = path;
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ExternalException or ArgumentException)
-                {
-                    saveError = "Could not save to the capture folder. Use Save As to retry.";
-                }
+                saveError = "Could not save to the capture folder. Use Save As to retry.";
             }
         }
 

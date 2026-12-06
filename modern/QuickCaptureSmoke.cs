@@ -27,6 +27,17 @@ internal static class QuickCaptureSmoke
             var legacy = QuickCaptureSettings.Load(prefs);
             Check(legacy.CopyImage && legacy.SavePng && legacy.CopySavedImage && legacy.Output.Format == ExportFormat.Png,
                 "Pre-format settings did not preserve quick saving as PNG.");
+            string defaultFolder = Path.Combine(root, "Pictures", "SharpCap");
+            var idle = QuickCapture.Run(image, off, _ => throw new InvalidOperationException("Unexpected copy."), defaultFolder);
+            Check(idle.SavedPath is null && !Directory.Exists(defaultFolder), "Disabled saving created the default folder.");
+            var defaultSave = QuickCapture.Run(image, off with { SavePng = true, CopySavedImage = false },
+                _ => throw new InvalidOperationException("Unexpected copy."), defaultFolder);
+            Check(defaultSave.SavedPath is not null && Path.GetDirectoryName(defaultSave.SavedPath) == defaultFolder &&
+                File.Exists(defaultSave.SavedPath), "First save did not create and use the default folder.");
+            Check(QuickCapture.Run(image, off with { SavePng = true, Folder = Path.Combine(root, "missing-custom") },
+                _ => throw new InvalidOperationException("Unexpected copy."), defaultFolder).SavedPath is null,
+                "A missing explicit folder silently fell back to the default.");
+
             var both = new QuickCaptureOptions(true, true, root);
             QuickCaptureSettings.Save(prefs, both);
             Check(QuickCaptureSettings.Load(prefs) == both, "Preferences did not round-trip.");
