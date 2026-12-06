@@ -77,7 +77,12 @@ internal static class ScreenshotGallery
         if (full.StartsWith(@"\\", StringComparison.Ordinal) || root is null ||
             new DriveInfo(root).DriveType == DriveType.Network)
             throw new InvalidDataException("Choose a folder or image on a local drive.");
-        for (string? part = full; part is not null; part = Path.GetDirectoryName(part))
+        // Check ancestors before touching the leaf, so a linked directory cannot
+        // cause an incidental read on a different volume or on a network share.
+        var segments = new Stack<string>();
+        for (string? part = Path.TrimEndingDirectorySeparator(full); part is not null; part = Path.GetDirectoryName(part))
+            segments.Push(part);
+        foreach (string part in segments)
         {
             if ((File.GetAttributes(part) & (FileAttributes.ReparsePoint | FileAttributes.Offline)) != 0)
                 throw new InvalidDataException("Choose a local folder that isn’t a link or an online-only location.");
