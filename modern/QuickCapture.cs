@@ -5,7 +5,7 @@ namespace SharpCap;
 
 // SavePng retains its original JSON name for existing preference files; it now enables saving in the selected format.
 internal sealed record QuickCaptureOptions(
-    bool CopyImage = false, bool SavePng = false, string? Folder = null, ImageExportOptions? Export = null,
+    bool CopyImage = false, bool SavePng = true, string? Folder = null, ImageExportOptions? Export = null,
     string? LastSavedFolder = null, bool CopySavedImage = true)
 {
     internal ImageExportOptions Output => (Export ?? new()).Normalized();
@@ -45,11 +45,16 @@ internal static class QuickCaptureSettings
     {
         try
         {
-            return JsonSerializer.Deserialize<QuickCaptureOptions>(File.ReadAllText(path)) ?? new();
+            return JsonSerializer.Deserialize<QuickCaptureOptions>(File.ReadAllText(path)) ?? new(SavePng: false);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return new();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            return new();
+            // Do not turn on automatic output if existing preferences cannot be read.
+            return new(SavePng: false);
         }
     }
 
@@ -91,6 +96,7 @@ internal static class QuickCapture
     {
         bool copied = false;
         string? saved = null, copyError = null, saveError = null;
+        Bitmap? exported = null;
         if (options.SavePng)
         {
             try
@@ -99,7 +105,7 @@ internal static class QuickCapture
                 string suffix = Guid.NewGuid().ToString("N")[..8];
                 ImageExportOptions output = options.Output;
                 string path = Path.Combine(folder, $"SharpCap-{DateTime.Now:yyyyMMdd-HHmmssfff}-{suffix}.{output.Extension}");
-                ImageExport.Save(image, path, output, overwrite: false);
+                exported = ImageExport.Save(image, path, output, overwrite: false, prepareClipboard: options.CopySavedImage);
                 saved = path;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ExternalException or ArgumentException)
@@ -110,7 +116,7 @@ internal static class QuickCapture
 
         if (saved is not null && options.CopySavedImage)
         {
-            copyError = CopySavedImage(saved, copy);
+            using (exported) copyError = CopySavedImage(exported, copy);
             copied = copyError is null;
         }
         else if (options.CopyImage)
@@ -129,23 +135,18 @@ internal static class QuickCapture
         return new(copied, saved, copyError, saveError);
     }
 
-    internal static string? CopySavedImage(string path, Action<Image> copy)
+    internal static string? CopySavedImage(Bitmap? exported, Action<Image> copy)
     {
+        if (exported is null)
+            return "The image was saved, but SharpCap could not prepare it for the clipboard.";
         try
         {
-            using var saved = ScreenshotGallery.Open(path);
-            copy(saved);
+            copy(exported);
             return null;
         }
         catch (ExternalException)
         {
             return "Clipboard busy; the image was still saved.";
         }
-        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or
-            ArgumentException or System.Security.SecurityException)
-        {
-            return "The image was saved, but SharpCap could not reopen it to copy it.";
-        }
     }
-
 }

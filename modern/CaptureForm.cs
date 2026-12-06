@@ -814,9 +814,9 @@ internal sealed partial class CaptureForm : Form
         if (ShowCaptureDialog(() => dialog.ShowDialog(DialogOwner)) != DialogResult.OK) return;
         try
         {
-            ImageExport.Save(image, dialog.FileName, output, overwrite: true);
+            using var exported = ImageExport.Save(image, dialog.FileName, output, overwrite: true, prepareClipboard: quickOptions.CopySavedImage);
             RememberSavedFolder(dialog.FileName);
-            string? copyProblem = quickOptions.CopySavedImage ? QuickCapture.CopySavedImage(dialog.FileName, Clipboard.SetImage) : null;
+            string? copyProblem = quickOptions.CopySavedImage ? QuickCapture.CopySavedImage(exported, Clipboard.SetImage) : null;
             var saved = new QuickCaptureResult(quickOptions.CopySavedImage && copyProblem is null, dialog.FileName, copyProblem, null);
             status.Text = saved.StatusText() ?? "Image saved.";
             ReportFeedback(CaptureFeedback.FromQuickActions(saved));

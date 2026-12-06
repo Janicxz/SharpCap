@@ -6,7 +6,7 @@ The initial revival passed its native smoke test on Windows 11 with the .NET Des
 
 The packaged test also runs `SharpCap.exe --desktop-smoke-test` from the extracted ZIP on a Windows desktop. It displays a synthetic color chart, captures only the chart interior, verifies all its pixels, and checks that they survive PNG export and reopening. The test stops rather than saving a screenshot if the chart cannot be verified. No personal desktop images are recorded or attached.
 
-CI also runs `--quick-capture-smoke-test` from the extracted ZIP to exercise the real Windows clipboard and quick PNG output. That mode replaces and then clears clipboard contents; run it only in an isolated test session. It checks opt-in defaults, settings round trip, unique saves and whether copy and save still work independently when one fails.
+CI also runs `--quick-capture-smoke-test` from the extracted ZIP to exercise the real Windows clipboard and quick PNG output. That mode replaces and then clears clipboard contents; run it only in an isolated test session. It checks default save/copy/notification routing, explicit opt-outs, settings round trip, unique saves and whether copy and save still work independently when one fails.
 
 ## Interactive check
 

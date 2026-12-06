@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 
 namespace SharpCap;
 
@@ -53,7 +54,7 @@ internal static class ImageExport
 {
     internal const int ShadowPadding = 12;
 
-    internal static void Save(Image image, string path, ImageExportOptions options, bool overwrite)
+    internal static Bitmap? Save(Image image, string path, ImageExportOptions options, bool overwrite, bool prepareClipboard = false)
     {
         options = options.Normalized();
         if (!options.AcceptsPath(path))
@@ -62,14 +63,38 @@ internal static class ImageExport
         string fullPath = Path.GetFullPath(path);
         string temporary = Path.Combine(Path.GetDirectoryName(fullPath)!, $".sharpcap-{Guid.NewGuid():N}.tmp");
         bool temporaryCreated = false;
+        Bitmap? clipboardImage = null;
         try
         {
-            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var stream = new FileStream(temporary, FileMode.CreateNew,
+                prepareClipboard ? FileAccess.ReadWrite : FileAccess.Write, FileShare.None))
             {
                 temporaryCreated = true;
                 Write(image, stream, options);
+                if (prepareClipboard)
+                {
+                    // Decode our own encoded output without reopening an arbitrary Gallery path.
+                    // Copy only after the final file is committed successfully.
+                    stream.Position = 0;
+                    try
+                    {
+                        using var decoded = Image.FromStream(stream, useEmbeddedColorManagement: true, validateImageData: true);
+                        clipboardImage = new Bitmap(decoded);
+                    }
+                    catch (Exception ex) when (ex is ArgumentException or ExternalException or IOException or OutOfMemoryException)
+                    {
+                        // Preparing the clipboard must not prevent a successful save.
+                    }
+                }
             }
             File.Move(temporary, fullPath, overwrite: overwrite);
+            temporaryCreated = false;
+            return clipboardImage;
+        }
+        catch
+        {
+            clipboardImage?.Dispose();
+            throw;
         }
         finally
         {
@@ -81,7 +106,7 @@ internal static class ImageExport
     private static void Write(Image image, Stream stream, ImageExportOptions options)
     {
         // If a transform is needed, render it onto a disposable copy. The preview
-        // and clipboard retain the source pixels regardless of the export options.
+        // retains the source pixels regardless of the export options.
         bool opaque = options.Format is ExportFormat.Jpeg or ExportFormat.Bmp;
         using Bitmap? rendered = options.DropShadow || opaque
             ? Render(image, options.DropShadow, opaque)
