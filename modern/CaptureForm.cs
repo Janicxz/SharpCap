@@ -14,10 +14,19 @@ internal sealed class CaptureForm : Form
     private readonly Button save = new() { Text = "Save PNG…", AutoSize = true, Enabled = false };
     private readonly ContextMenuStrip? trayMenu;
     private readonly NotifyIcon? tray;
+    private readonly CheckBox quickCopy = new() { Text = "Copy image after capture", AutoSize = true, Margin = new Padding(3, 7, 9, 3) };
+    private readonly CheckBox quickSave = new() { Text = "Save PNG after capture", AutoSize = true, Margin = new Padding(3, 7, 9, 3) };
+    private readonly Button quickFolder = new() { Text = "Choose folder…", AutoSize = true, AccessibleName = "Choose quick save folder" };
+    private readonly ToolTip quickHelp = new();
+    private readonly string? settingsPath;
+    private QuickCaptureOptions quickOptions;
+    private bool updatingQuickOptions;
     private bool capturing;
 
-    public CaptureForm(bool enableTray = true)
+    public CaptureForm(bool enableTray = true, string? captureSettingsPath = null, bool loadSettings = true)
     {
+        settingsPath = loadSettings ? captureSettingsPath ?? QuickCaptureSettings.DefaultPath : null;
+        quickOptions = settingsPath is null ? new() : QuickCaptureSettings.Load(settingsPath);
         Text = "SharpCap";
         MinimumSize = new Size(520, 360);
         ClientSize = new Size(840, 550);
@@ -27,9 +36,32 @@ internal sealed class CaptureForm : Form
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Padding = new Padding(6), WrapContents = true };
         buttons.Controls.AddRange([screen, region, paste, copy, save]);
+        var quickButtons = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Padding = new Padding(6, 0, 6, 4), WrapContents = true, AccessibleName = "After capture" };
+        quickButtons.Controls.Add(new Label { Text = "After capture:", AutoSize = true, Margin = new Padding(3, 8, 8, 3) });
+        quickButtons.Controls.AddRange([quickCopy, quickSave, quickFolder]);
+        RefreshQuickOptions();
+        quickHelp.SetToolTip(quickCopy, "Copies each new screenshot to the Windows clipboard, replacing its previous contents.");
+        quickCopy.CheckedChanged += (_, _) =>
+        {
+            if (!updatingQuickOptions) ChangeQuickOptions(quickOptions with { CopyImage = quickCopy.Checked });
+        };
+        quickSave.CheckedChanged += (_, _) =>
+        {
+            if (updatingQuickOptions) return;
+            if (quickSave.Checked && string.IsNullOrWhiteSpace(quickOptions.Folder))
+            {
+                ChooseQuickFolder();
+                RefreshQuickOptions();
+            }
+            else
+                ChangeQuickOptions(quickOptions with { SavePng = quickSave.Checked });
+        };
+        quickFolder.Click += (_, _) => ChooseQuickFolder();
         var bar = new StatusStrip();
         bar.Items.Add(status);
         Controls.Add(preview);
+        Controls.Add(quickButtons);
         Controls.Add(buttons);
         Controls.Add(bar);
 
@@ -68,6 +100,8 @@ internal sealed class CaptureForm : Form
     private async Task CaptureAsync(bool selectRegion)
     {
         if (capturing || IsDisposed) return;
+        bool startedInTray = tray is not null && !Visible;
+        bool stayHidden = false;
         capturing = true;
         Hide();
         try
@@ -82,13 +116,16 @@ internal sealed class CaptureForm : Form
             {
                 using var overlay = new RegionPicker(capture, primary.Bounds);
                 if (overlay.ShowDialog() == DialogResult.OK)
-                    SetPreview(CaptureImage.Crop(capture, overlay.Selection));
+                    stayHidden = FinishCapture(CaptureImage.Crop(capture, overlay.Selection));
                 else
+                {
                     status.Text = "Region capture cancelled.";
+                    stayHidden = true;
+                }
             }
             else
             {
-                SetPreview(new Bitmap(capture));
+                stayHidden = FinishCapture(new Bitmap(capture));
             }
         }
         catch (Exception ex)
@@ -98,8 +135,57 @@ internal sealed class CaptureForm : Form
         finally
         {
             capturing = false;
-            if (!IsDisposed) ShowWindow();
+            if (!IsDisposed && !(startedInTray && stayHidden)) ShowWindow();
         }
+    }
+
+    private bool FinishCapture(Bitmap bitmap)
+    {
+        SetPreview(bitmap);
+        var actions = QuickCapture.Run(bitmap, quickOptions, Clipboard.SetImage);
+        if (actions.StatusText() is { } message)
+            status.Text = message;
+        return actions.AllSucceeded;
+    }
+
+    private void ChooseQuickFolder()
+    {
+        using var picker = new FolderBrowserDialog
+        {
+            Description = "Choose where SharpCap saves new captures",
+            UseDescriptionForTitle = true,
+            ShowNewFolderButton = true,
+        };
+        if (Directory.Exists(quickOptions.Folder))
+            picker.SelectedPath = quickOptions.Folder!;
+        if (picker.ShowDialog(this) == DialogResult.OK)
+            ChangeQuickOptions(quickOptions with { SavePng = true, Folder = picker.SelectedPath });
+    }
+
+    private void ChangeQuickOptions(QuickCaptureOptions options)
+    {
+        quickOptions = options;
+        RefreshQuickOptions();
+        if (settingsPath is null) return;
+        try
+        {
+            QuickCaptureSettings.Save(settingsPath, options);
+            status.Text = "Quick capture settings saved.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            status.Text = "These capture settings could not be saved for next time.";
+        }
+    }
+
+    private void RefreshQuickOptions()
+    {
+        updatingQuickOptions = true;
+        quickCopy.Checked = quickOptions.CopyImage;
+        quickSave.Checked = quickOptions.SavePng;
+        quickFolder.Text = quickOptions.Folder is null ? "Choose folder…" : "Change folder…";
+        quickHelp.SetToolTip(quickFolder, quickOptions.Folder ?? "Choose a folder for automatic PNG saves.");
+        updatingQuickOptions = false;
     }
 
     internal void SetPreview(Bitmap bitmap)
@@ -165,6 +251,7 @@ internal sealed class CaptureForm : Form
             if (tray is not null) tray.Visible = false;
             tray?.Dispose();
             trayMenu?.Dispose();
+            quickHelp.Dispose();
             var ownImage = preview.Image;
             preview.Image = null;
             ownImage?.Dispose();
