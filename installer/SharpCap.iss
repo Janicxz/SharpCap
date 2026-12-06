@@ -56,24 +56,14 @@ const
   OwnerValue = 'SharpCapOwner';
   OwnerMarker = '{#ProductIdentity}.OpenImage.v1';
 
-function RegGetValueW(RootKey: Cardinal; SubKey, ValueName: String; Flags: Cardinal;
-  DataType, Data: Cardinal; var Size: Cardinal): Longint;
-  external 'RegGetValueW@advapi32.dll stdcall uninstallonly';
-
 function ExactStringValue(const Key, Name, Expected: String): Boolean;
 var
   Value: String;
-  Size: Cardinal;
 begin
-  { RegQueryStringValue accepts REG_EXPAND_SZ. Require REG_SZ as written by SharpCap.
-    RRF_NOEXPAND | RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, matching the x64 application view. }
-  Size := 0;
   Result := False;
-  if RegGetValueW($80000001, Key, Name, $10010002, 0, 0, Size) <> 0 then
-    Exit;
-  if Size <> (Length(Expected) + 1) * 2 then Exit;
-  if not RegQueryStringValue(HKCU64, Key, Name, Value) then
-    Exit;
+  { Check the exact stored string in the x64 view. All deletions additionally
+    use the product-owned registry value or the marked Explorer verb. }
+  if not RegQueryStringValue(HKCU64, Key, Name, Value) then Exit;
   Result := Value = Expected;
 end;
 
