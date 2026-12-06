@@ -16,6 +16,10 @@ internal enum CaptureOutcome
     Cancelled,
     PreviewCopied,
     PreviewCopyFailed,
+    UploadCompleted,
+    UploadFailed,
+    UploadCancelled,
+    ShareLinkCopied,
 }
 
 internal sealed record FeedbackOptions(bool TrayNotifications = false, bool EventSounds = false)
@@ -85,7 +89,7 @@ internal sealed class CaptureFeedback(TimeProvider? clock = null)
     {
         if (recent.Count == LogCapacity) recent.Dequeue();
         recent.Enqueue((time.GetUtcNow(), outcome));
-        if (outcome == CaptureOutcome.Cancelled)
+        if (outcome is CaptureOutcome.Cancelled or CaptureOutcome.UploadCancelled)
             return;
 
         bool show = options.TrayNotifications && showBanner is not null;
@@ -125,6 +129,10 @@ internal sealed class CaptureFeedback(TimeProvider? clock = null)
         CaptureOutcome.Cancelled => new("Capture cancelled.", false),
         CaptureOutcome.PreviewCopied => new("Last image copied to the clipboard.", false),
         CaptureOutcome.PreviewCopyFailed => new("Copying the last image failed.", true),
+        CaptureOutcome.UploadCompleted => new("Image uploaded. Link is ready in SharpCap.", false),
+        CaptureOutcome.UploadFailed => new("Upload failed.", true),
+        CaptureOutcome.UploadCancelled => new("Upload cancelled.", false),
+        CaptureOutcome.ShareLinkCopied => new("Share link copied to the clipboard.", false),
         _ => throw new ArgumentOutOfRangeException(nameof(outcome)),
     };
 }

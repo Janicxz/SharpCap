@@ -417,7 +417,7 @@ internal sealed class CaptureForm : Form
         updatingQuickOptions = true;
         quickCopy.Checked = quickOptions.CopyImage;
         quickSave.Checked = quickOptions.SavePng;
-        quickSave.Text = $"Save {quickOptions.Output.Format.ToString().ToUpperInvariant()} after capture";
+        quickSave.Text = $"Save {(quickOptions.Output.Format == ExportFormat.Jpeg ? "JPEG" : "PNG")} after capture";
         openOutput.Enabled = !string.IsNullOrWhiteSpace(quickOptions.Folder);
         quickFolder.Text = quickOptions.Folder is null ? "Choose folder…" : "Change folder…";
         quickHelp.SetToolTip(quickFolder, quickOptions.Folder ?? "Choose a folder for automatic image saves.");
@@ -596,7 +596,7 @@ internal sealed class CaptureForm : Form
     private void OpenUpload()
     {
         if (preview.Image is not Image image) return;
-        using var dialog = new UploadDialog(image);
+        using var dialog = new UploadDialog(image, ReportFeedback);
         ShowCaptureDialog(() => dialog.ShowDialog(this));
     }
 

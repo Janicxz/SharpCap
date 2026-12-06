@@ -6,32 +6,38 @@ namespace SharpCap;
 internal sealed class UploadDialog : Form
 {
     private readonly TextBox endpoint = new() { Dock = DockStyle.Fill, AccessibleName = "HTTPS upload endpoint" };
+    private readonly CheckBox remember = new() { Text = "Remember this endpoint (not the token)", AutoSize = true };
     private readonly TextBox token = new() { Dock = DockStyle.Fill, UseSystemPasswordChar = true, AccessibleName = "Optional Bearer token" };
     private readonly TextBox link = new() { Dock = DockStyle.Fill, ReadOnly = true, AccessibleName = "Returned share link" };
     private readonly Label status = new() { Dock = DockStyle.Fill, AutoEllipsis = true, Text = "Nothing is sent until you click Upload." };
     private readonly Button upload = new() { Text = "Upload", AutoSize = true };
     private readonly Button copy = new() { Text = "Copy link", AutoSize = true, Enabled = false };
+    private readonly Button shorten = new() { Text = "Shorten link…", AutoSize = true, Enabled = false };
     private readonly Button close = new() { Text = "Close", AutoSize = true };
     private readonly Bitmap snapshot;
+    private readonly Action<CaptureOutcome> report;
     private CancellationTokenSource? active;
     private bool closeAfterCancellation;
 
-    internal UploadDialog(Image image)
+    internal UploadDialog(Image image, Action<CaptureOutcome> report)
     {
         snapshot = new Bitmap(image);
+        this.report = report;
+        endpoint.Text = UploadPreferences.Load(UploadPreferences.DefaultPath) ?? "";
+        remember.Checked = endpoint.Text.Length > 0;
         Text = "Upload image to your server";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(540, 230);
+        ClientSize = new Size(540, 256);
         StartPosition = FormStartPosition.CenterParent;
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
 
-        var table = new TableLayoutPanel { ColumnCount = 2, RowCount = 6, Dock = DockStyle.Fill, Padding = new Padding(12) };
+        var table = new TableLayoutPanel { ColumnCount = 2, RowCount = 7, Dock = DockStyle.Fill, Padding = new Padding(12) };
         table.ColumnStyles.Add(new(SizeType.AutoSize));
         table.ColumnStyles.Add(new(SizeType.Percent, 100));
-        for (int i = 0; i < 4; i++) table.RowStyles.Add(new(SizeType.AutoSize));
+        for (int i = 0; i < 5; i++) table.RowStyles.Add(new(SizeType.AutoSize));
         table.RowStyles.Add(new(SizeType.Percent, 100));
         table.RowStyles.Add(new(SizeType.AutoSize));
         var intro = new Label
@@ -44,18 +50,21 @@ internal sealed class UploadDialog : Form
         AddField(table, 1, "Endpoint", endpoint);
         AddField(table, 2, "Bearer token (optional)", token);
         AddField(table, 3, "Share link", link);
-        table.Controls.Add(status, 0, 4);
+        table.Controls.Add(remember, 0, 4);
+        table.SetColumnSpan(remember, 2);
+        table.Controls.Add(status, 0, 5);
         table.SetColumnSpan(status, 2);
 
         var actions = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, AutoSize = true };
-        actions.Controls.AddRange([close, copy, upload]);
-        table.Controls.Add(actions, 0, 5);
+        actions.Controls.AddRange([close, copy, shorten, upload]);
+        table.Controls.Add(actions, 0, 6);
         table.SetColumnSpan(actions, 2);
         Controls.Add(table);
         AcceptButton = upload;
         CancelButton = close;
         close.Click += (_, _) => Close();
         copy.Click += (_, _) => CopyLink();
+        shorten.Click += (_, _) => ShortenLink();
         upload.Click += async (_, _) => await UploadAsync();
     }
 
@@ -85,8 +94,11 @@ internal sealed class UploadDialog : Form
             active = cancellation;
             SetBusy(true);
             link.Clear();
-            copy.Enabled = false;
-            status.Text = "Encoding and sending the preview…";
+            copy.Enabled = shorten.Enabled = false;
+            string settingsNotice = "";
+            try { UploadPreferences.Save(UploadPreferences.DefaultPath, remember.Checked ? endpoint.Text.Trim() : null); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { settingsNotice = " Endpoint preference could not be saved."; }
+            status.Text = "Encoding and sending the preview…" + settingsNotice;
             try
             {
                 var png = await Task.Run(EncodePreview, cancellation.Token);
@@ -95,19 +107,25 @@ internal sealed class UploadDialog : Form
                 if (result.ShareUrl is not null)
                 {
                     link.Text = result.ShareUrl.AbsoluteUri;
-                    copy.Enabled = true;
-                    status.Text = "Upload succeeded. Use Copy link to share it.";
+                    copy.Enabled = shorten.Enabled = true;
+                    status.Text = "Upload succeeded. Use Copy link to share it." + settingsNotice;
+                    report(CaptureOutcome.UploadCompleted);
                 }
                 else
-                    status.Text = MessageFor(result.Failure);
+                {
+                    status.Text = MessageFor(result.Failure) + settingsNotice;
+                    report(CaptureOutcome.UploadFailed);
+                }
             }
             catch (OperationCanceledException)
             {
                 status.Text = "Upload cancelled in SharpCap. The server may already have received the file.";
+                report(CaptureOutcome.UploadCancelled);
             }
             catch (Exception ex) when (ex is IOException or ExternalException or InvalidOperationException)
             {
                 status.Text = "Could not encode the preview. The image was not sent.";
+                report(CaptureOutcome.UploadFailed);
             }
             finally
             {
@@ -138,12 +156,24 @@ internal sealed class UploadDialog : Form
         _ => "Could not reach the upload endpoint.",
     };
 
+    private void ShortenLink()
+    {
+        if (!Uri.TryCreate(link.Text, UriKind.Absolute, out var current)) return;
+        using var dialog = new ShortenerDialog(current);
+        if (dialog.ShowDialog(this) == DialogResult.OK && dialog.ShortLink is { } result)
+        {
+            link.Text = result.AbsoluteUri;
+            status.Text = "Short link ready. Use Copy link to share it.";
+        }
+    }
+
     private void CopyLink()
     {
         try
         {
             Clipboard.SetText(link.Text);
             status.Text = "Share link copied.";
+            report(CaptureOutcome.ShareLinkCopied);
         }
         catch (ExternalException)
         {
@@ -153,7 +183,7 @@ internal sealed class UploadDialog : Form
 
     private void SetBusy(bool busy)
     {
-        endpoint.Enabled = !busy;
+        endpoint.Enabled = remember.Enabled = !busy;
         token.Enabled = !busy;
         upload.Enabled = !busy;
         close.Text = busy ? "Cancel and close" : "Close";
