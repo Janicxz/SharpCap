@@ -6,10 +6,10 @@ namespace SharpCap;
 
 internal sealed class CaptureForm : Form
 {
-    private readonly PictureBox preview = new() { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom,
+    private readonly PictureBox preview = new() { Name = "CapturePreview", Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom,
         BackColor = Color.FromArgb(38, 38, 38), AccessibleName = "Capture preview" };
     private readonly ToolStripStatusLabel status = new("Ready. Captures stay on this PC.");
-    private readonly Button screen = new() { Text = "Capture screen", AutoSize = true };
+    private readonly Button screen = new() { Text = "Capture full screen", AutoSize = true };
     private readonly Button region = new() { Text = "Capture region", AutoSize = true };
     private readonly Button open = new() { Text = "Open image…", AutoSize = true };
     private readonly Button paste = new() { Text = "Paste image", AutoSize = true };
@@ -28,6 +28,7 @@ internal sealed class CaptureForm : Form
     private readonly CheckBox quickSave = new() { Text = "Save PNG after capture", AutoSize = true, Margin = new Padding(3, 7, 9, 3) };
     private readonly Button quickFolder = new() { Text = "Choose folder…", AutoSize = true, AccessibleName = "Choose quick save folder" };
     private readonly Button openOutput = new() { Text = "Open output folder", AutoSize = true, Enabled = false };
+    private readonly Button settings = new() { Name = "SettingsButton", Text = "Settings…", AutoSize = true };
     private readonly Button exportOptions = new() { Text = "Save options…", AutoSize = true };
     private readonly ToolTip quickHelp = new();
     private readonly string? settingsPath;
@@ -40,6 +41,8 @@ internal sealed class CaptureForm : Form
     private readonly string? hotkeySettingsPath;
     private CaptureHotkeyOptions hotkeyOptions;
     private CaptureHotkeys? hotkeys;
+    private readonly SettingsWindow settingsWindow;
+    private IWin32Window DialogOwner => settingsWindow is { Visible: true } ? settingsWindow : this;
 
     public CaptureForm(bool enableTray = true, string? captureSettingsPath = null, bool loadSettings = true)
     {
@@ -52,13 +55,11 @@ internal sealed class CaptureForm : Form
         feedbackPath = loadSettings ? FeedbackOptions.DefaultPath : null;
         feedbackOptions = feedbackPath is null ? new() : FeedbackOptions.Load(feedbackPath);
         Text = "SharpCap";
-        MinimumSize = new Size(520, 360);
-        ClientSize = new Size(840, 550);
+        MinimumSize = new Size(620, 430);
+        ClientSize = new Size(740, 465);
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
 
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Padding = new Padding(6), WrapContents = true };
         var configureHotkeys = new Button { Text = "Hotkeys…", AutoSize = true, AccessibleName = "Configure global capture hotkeys" };
         configureHotkeys.Click += (_, _) => ConfigureHotkeys();
         Shown += (_, _) =>
@@ -70,11 +71,6 @@ internal sealed class CaptureForm : Form
         highlight.Click += (_, _) => ChooseRegionAccent();
         var feedback = new Button { Text = "Feedback…", AutoSize = true };
         feedback.Click += (_, _) => OpenFeedback();
-        buttons.Controls.AddRange([screen, region, open, paste, copy, save, upload, configureHotkeys, highlight, feedback]);
-        var quickButtons = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Padding = new Padding(6, 0, 6, 4), WrapContents = true, AccessibleName = "After capture" };
-        quickButtons.Controls.Add(new Label { Text = "After capture:", AutoSize = true, Margin = new Padding(3, 8, 8, 3) });
-        quickButtons.Controls.AddRange([quickCopy, quickSave, quickFolder, openOutput, exportOptions]);
         RefreshQuickOptions();
         quickHelp.SetToolTip(quickCopy, "Copies each new screenshot to the Windows clipboard, replacing its previous contents.");
         quickCopy.CheckedChanged += (_, _) =>
@@ -97,22 +93,47 @@ internal sealed class CaptureForm : Form
         exportOptions.Click += (_, _) =>
         {
             using var dialog = new ExportOptionsDialog(quickOptions.Output);
-            if (ShowCaptureDialog(() => dialog.ShowDialog(this)) == DialogResult.OK)
+            if (ShowCaptureDialog(() => dialog.ShowDialog(DialogOwner)) == DialogResult.OK)
                 ChangeQuickOptions(quickOptions with { Export = dialog.SelectedOptions });
         };
+        var updates = new Button { Text = "Check for updates…", AutoSize = true };
+        updates.Click += async (_, _) => await CheckForUpdatesAsync(updates);
+        var startup = new Button { Text = "Windows startup…", AutoSize = true };
+        startup.Click += (_, _) => ConfigureWindowsStartup();
+        var explorer = new Button { Text = "Explorer menu…", AutoSize = true, Enabled = enableTray };
+        explorer.Click += (_, _) => ConfigureExplorerMenu();
+        settingsWindow = new SettingsWindow(
+            [quickCopy, quickSave, quickFolder, exportOptions, configureHotkeys, highlight],
+            [feedback, explorer, startup, updates]);
+        status.TextChanged += (_, _) =>
+        {
+            if (settingsWindow.Visible) settingsWindow.Report(status.Text ?? string.Empty);
+        };
+        settings.Click += (_, _) => OpenSettings();
+
+        var minimize = new Button { Text = "Minimize to tray", AutoSize = true, Visible = enableTray };
+        minimize.Click += (_, _) => WindowState = FormWindowState.Minimized;
+        var commands = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true,
+            FlowDirection = FlowDirection.TopDown, WrapContents = false, AccessibleName = "SharpCap commands" };
+        commands.Controls.AddRange([
+            CommandGroup("Capture", screen, region, paste, openOutput),
+            CommandGroup("Image", open, copy, save, upload),
+            CommandGroup("SharpCap", enableTray ? [settings, minimize] : [settings]),
+        ]);
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(8),
+            ColumnCount = 2, RowCount = 1 };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        commands.Width = 195;
+        layout.Controls.Add(commands, 0, 0);
+        layout.Controls.Add(preview, 1, 0);
+
         var bar = new StatusStrip();
         status.Spring = true;
         status.TextAlign = ContentAlignment.MiddleLeft;
         bar.Items.Add(status);
-        var updates = new ToolStripStatusLabel("Check for updates…") { IsLink = true, Alignment = ToolStripItemAlignment.Right };
-        updates.Click += async (_, _) => await CheckForUpdatesAsync(updates);
-        bar.Items.Add(updates);
-        var startup = new ToolStripStatusLabel("Windows startup…") { IsLink = true };
-        startup.Click += (_, _) => ConfigureWindowsStartup();
-        bar.Items.Add(startup);
-        Controls.Add(preview);
-        Controls.Add(quickButtons);
-        Controls.Add(buttons);
+        Controls.Add(layout);
         Controls.Add(bar);
 
         screen.Click += async (_, _) => await CaptureAsync(selectRegion: false);
@@ -132,12 +153,6 @@ internal sealed class CaptureForm : Form
 
         if (enableTray)
         {
-            var explorer = new Button { Text = "Explorer menu…", AutoSize = true };
-            buttons.Controls.Add(explorer);
-            explorer.Click += (_, _) => ConfigureExplorerMenu();
-            var minimize = new Button { Text = "Minimize to tray", AutoSize = true };
-            buttons.Controls.Add(minimize);
-            minimize.Click += (_, _) => WindowState = FormWindowState.Minimized;
             trayMenu = new ContextMenuStrip();
             trayMenu.Items.Add("Open SharpCap", null, (_, _) => ShowWindow());
             trayMenu.Items.Add("Capture screen", null, async (_, _) => await CaptureAsync(selectRegion: false));
@@ -148,12 +163,42 @@ internal sealed class CaptureForm : Form
             }) { Enabled = false };
             trayMenu.Items.Add(trayCopy);
             trayMenu.Items.Add(new ToolStripSeparator());
+            trayMenu.Items.Add("Settings…", null, (_, _) =>
+            {
+                if (capturing || modalBusy) return;
+                ShowWindow();
+                OpenSettings();
+            });
             trayMenu.Items.Add("Exit", null, (_, _) => Close());
             tray = new NotifyIcon { Text = "SharpCap", Icon = SystemIcons.Application, ContextMenuStrip = trayMenu };
             tray.DoubleClick += (_, _) => ShowWindow();
             Shown += (_, _) => tray.Visible = true;
             Resize += (_, _) => { if (WindowState == FormWindowState.Minimized) Hide(); };
         }
+    }
+
+    private static GroupBox CommandGroup(string title, params Button[] buttons)
+    {
+        var body = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(5, 2, 5, 2) };
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        foreach (var button in buttons)
+        {
+            body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            button.Dock = DockStyle.Fill;
+            body.Controls.Add(button, 0, body.RowCount++);
+        }
+        var group = new GroupBox { Text = title, Width = 168, AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(5) };
+        group.Controls.Add(body);
+        return group;
+    }
+
+    private void OpenSettings()
+    {
+        if (capturing || modalBusy || IsDisposed) return;
+        settingsWindow.Report("Changes apply as you make them.");
+        ShowCaptureDialog(() => settingsWindow.ShowDialog(this));
     }
 
     private void ConfigureWindowsStartup()
@@ -165,7 +210,7 @@ internal sealed class CaptureForm : Form
             string prompt = enabled
                 ? "SharpCap is set to open when you sign in. Turn that off for this Windows account?"
                 : "Open SharpCap when you sign in to this Windows account? It won't capture anything automatically.";
-            if (ShowCaptureDialog(() => MessageBox.Show(this, prompt, "Windows startup",
+            if (ShowCaptureDialog(() => MessageBox.Show(DialogOwner, prompt, "Windows startup",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2)) != DialogResult.Yes)
                 return;
             if (enabled)
@@ -189,7 +234,7 @@ internal sealed class CaptureForm : Form
         }
     }
 
-    private async Task CheckForUpdatesAsync(ToolStripStatusLabel link)
+    private async Task CheckForUpdatesAsync(Button link)
     {
         if (!link.Enabled) return;
         link.Enabled = false;
@@ -207,8 +252,8 @@ internal sealed class CaptureForm : Form
                 UpdateStatus.Current => "SharpCap is up to date.",
                 _ => "Could not check for a SharpCap update. Try again later.",
             };
-            if (release.Page is not null &&
-                ShowCaptureDialog(() => MessageBox.Show(this, status.Text + "\n\nOpen the release page for the ZIP and SHA-256 checksum? Nothing will be installed.",
+            if (release.Page is not null && settingsWindow.Visible &&
+                ShowCaptureDialog(() => MessageBox.Show(DialogOwner, status.Text + "\n\nOpen the release page for the ZIP and SHA-256 checksum? Nothing will be installed.",
                     "SharpCap updates", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2))
                     == DialogResult.Yes)
                 Process.Start(new ProcessStartInfo(release.Page.AbsoluteUri) { UseShellExecute = true })?.Dispose();
@@ -276,7 +321,7 @@ internal sealed class CaptureForm : Form
     private void ChooseRegionAccent()
     {
         using var picker = new ColorDialog { Color = regionAccent, FullOpen = true };
-        if (ShowCaptureDialog(() => picker.ShowDialog(this)) != DialogResult.OK) return;
+        if (ShowCaptureDialog(() => picker.ShowDialog(DialogOwner)) != DialogResult.OK) return;
         regionAccent = picker.Color;
         if (regionAccentPath is null) return;
         try { RegionAccent.Save(regionAccentPath, regionAccent); }
@@ -313,7 +358,7 @@ internal sealed class CaptureForm : Form
             }
             return null;
         });
-        ShowCaptureDialog(() => dialog.ShowDialog(this));
+        ShowCaptureDialog(() => dialog.ShowDialog(DialogOwner));
     }
 
     private string? ApplyHotkeyRegistrations(CaptureHotkeyOptions options)
@@ -332,9 +377,10 @@ internal sealed class CaptureForm : Form
 
     private DialogResult ShowCaptureDialog(Func<DialogResult> show)
     {
+        bool alreadyBusy = modalBusy;
         modalBusy = true;
         try { return show(); }
-        finally { modalBusy = false; }
+        finally { modalBusy = alreadyBusy; }
     }
 
     private void ReportFeedback(CaptureOutcome outcome)
@@ -350,7 +396,7 @@ internal sealed class CaptureForm : Form
     private void OpenFeedback()
     {
         using var dialog = new FeedbackDialog(feedbackOptions, captureFeedback.Diagnostics());
-        if (ShowCaptureDialog(() => dialog.ShowDialog(this)) != DialogResult.OK) return;
+        if (ShowCaptureDialog(() => dialog.ShowDialog(DialogOwner)) != DialogResult.OK) return;
         feedbackOptions = dialog.Selection;
         if (feedbackPath is null) return;
         try
@@ -374,7 +420,7 @@ internal sealed class CaptureForm : Form
         };
         if (Directory.Exists(quickOptions.Folder))
             picker.SelectedPath = quickOptions.Folder!;
-        if (ShowCaptureDialog(() => picker.ShowDialog(this)) == DialogResult.OK)
+        if (ShowCaptureDialog(() => picker.ShowDialog(DialogOwner)) == DialogResult.OK)
             ChangeQuickOptions(quickOptions with { SavePng = true, Folder = picker.SelectedPath });
     }
 
@@ -417,7 +463,7 @@ internal sealed class CaptureForm : Form
         updatingQuickOptions = true;
         quickCopy.Checked = quickOptions.CopyImage;
         quickSave.Checked = quickOptions.SavePng;
-        quickSave.Text = $"Save {(quickOptions.Output.Format == ExportFormat.Jpeg ? "JPEG" : "PNG")} after capture";
+        quickSave.Text = $"Save {(quickOptions.Output.Format == ExportFormat.Jpeg ? "JPEG" : quickOptions.Output.Extension.ToUpperInvariant())} after capture";
         openOutput.Enabled = !string.IsNullOrWhiteSpace(quickOptions.Folder);
         quickFolder.Text = quickOptions.Folder is null ? "Choose folder…" : "Change folder…";
         quickHelp.SetToolTip(quickFolder, quickOptions.Folder ?? "Choose a folder for automatic image saves.");
@@ -444,7 +490,7 @@ internal sealed class CaptureForm : Form
             Multiselect = false,
             RestoreDirectory = true,
         };
-        if (ShowCaptureDialog(() => picker.ShowDialog(this)) == DialogResult.OK)
+        if (ShowCaptureDialog(() => picker.ShowDialog(DialogOwner)) == DialogResult.OK)
             TryImportImage(picker.FileName);
     }
 
@@ -490,18 +536,8 @@ internal sealed class CaptureForm : Form
             string prompt = installed
                 ? "Remove Open in SharpCap from Explorer for your Windows account?"
                 : "Add Open in SharpCap to the right-click menu for PNG and JPEG files? This only affects your Windows account and can be undone here.";
-            modalBusy = true;
-            DialogResult answer;
-            try
-            {
-                answer = MessageBox.Show(this, prompt, "Explorer menu",
-                    MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
-            }
-            finally
-            {
-                modalBusy = false;
-            }
+            DialogResult answer = ShowCaptureDialog(() => MessageBox.Show(DialogOwner, prompt,
+                "Explorer menu", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2));
             if (installed && answer == DialogResult.Yes)
             {
                 explorerHandoff.Disable();
@@ -597,7 +633,7 @@ internal sealed class CaptureForm : Form
     {
         if (preview.Image is not Image image) return;
         using var dialog = new UploadDialog(image, ReportFeedback);
-        ShowCaptureDialog(() => dialog.ShowDialog(this));
+        ShowCaptureDialog(() => dialog.ShowDialog(DialogOwner));
     }
 
     private void SaveImage()
@@ -606,7 +642,7 @@ internal sealed class CaptureForm : Form
         ImageExportOptions output = quickOptions.Output;
         using var dialog = new SaveFileDialog { Filter = output.Filter, DefaultExt = output.Extension,
             AddExtension = true, FileName = $"SharpCap-{DateTime.Now:yyyyMMdd-HHmmss}.{output.Extension}" };
-        if (ShowCaptureDialog(() => dialog.ShowDialog(this)) != DialogResult.OK) return;
+        if (ShowCaptureDialog(() => dialog.ShowDialog(DialogOwner)) != DialogResult.OK) return;
         try
         {
             ImageExport.Save(image, dialog.FileName, output, overwrite: true);
@@ -626,6 +662,7 @@ internal sealed class CaptureForm : Form
             hotkeys?.Dispose();
             tray?.Dispose();
             trayMenu?.Dispose();
+            settingsWindow.Dispose();
             quickHelp.Dispose();
             var ownImage = preview.Image;
             preview.Image = null;

@@ -22,6 +22,7 @@ Use an ordinary Windows account with no admin rights. Open a simple high-contras
 
 ## Hands-on parity checks beyond CI
 
+- **Settings:** Open **Settings…** from the main window and from the tray. Check that the **Capture** and **Windows** tabs contain the preferences, that child dialogs appear on top, and that Esc closes Settings without closing the capture window.
 - **Shortcuts:** Enable both global hotkeys and press them while Notepad is focused. Check changes and conflicts, then disable them and confirm the same keys no longer capture anything.
 - **Window and display selection:** Use monitors on different scaling, with one on the left of the primary display. Capture each direction across the boundary, click a highlighted frontmost window, and cancel with Esc and right-click. Compare where the highlight appeared with the resulting pixels. Don't use private screen content as a fixture.
 - **File handoff:** Add the Explorer entry and open a test PNG with Unicode and spaces while SharpCap is already in the tray. Check that the existing window opens without a second instance and that no quick actions fire. Remove the entry and confirm it is gone.

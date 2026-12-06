@@ -57,6 +57,47 @@ internal static class Smoke
         }
     }
 
+    private static void VerifySettingsWindow(CaptureForm form)
+    {
+        if (form.Controls.Find("SettingsButton", true).SingleOrDefault() is not Button button)
+            throw new InvalidDataException("The capture window does not expose a Settings button.");
+        form.Show();
+        try
+        {
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                bool verified = false;
+                using var inspect = new System.Windows.Forms.Timer { Interval = 100 };
+                inspect.Tick += (_, _) =>
+                {
+                    inspect.Stop();
+                    if (Application.OpenForms.OfType<SettingsWindow>().SingleOrDefault() is not { } settings)
+                        return;
+                    try
+                    {
+                        if (settings.Controls.Find("SettingsTabs", true).SingleOrDefault() is TabControl tabs)
+                        {
+                            var capture = tabs.TabPages[0].Controls.OfType<FlowLayoutPanel>().Single();
+                            var windows = tabs.TabPages[1].Controls.OfType<FlowLayoutPanel>().Single();
+                            var copy = capture.Controls.OfType<CheckBox>().Single(c => c.Text.StartsWith("Copy image"));
+                            verified = settings.Visible && settings.Modal && settings.Owner == form
+                                && tabs.TabPages[0].Text == "Capture" && tabs.TabPages[1].Text == "Windows"
+                                && windows.Controls.OfType<Button>().Any(b => b.Text == "Windows startup…")
+                                && copy.Checked == (attempt > 0);
+                            if (attempt == 0) copy.Checked = true;
+                        }
+                    }
+                    finally { settings.DialogResult = DialogResult.OK; }
+                };
+                inspect.Start();
+                button.PerformClick();
+                if (!verified || !form.Enabled)
+                    throw new InvalidDataException("Settings did not open modally, retain a changed option, or return to capture.");
+            }
+        }
+        finally { form.Hide(); }
+    }
+
     private static void VerifyCaptureWorkflow(Bitmap sample)
     {
         var negativeDisplay = new Rectangle(-1920, -180, sample.Width, sample.Height);
