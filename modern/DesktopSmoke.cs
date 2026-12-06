@@ -49,7 +49,7 @@ internal static class DesktopSmoke
 
                 if (FixtureCovers(fixture, sampleBounds))
                 {
-                    using Bitmap captured = CaptureImage.PrimaryScreen(sampleBounds);
+                    using Bitmap captured = new CaptureWorkflow(CaptureImage.PrimaryScreen).AcquireScreen(sampleBounds);
                     if (MatchesFixture(captured))
                     {
                         // Do not write, log or return sampled pixels unless ALL of them match.
