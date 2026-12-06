@@ -32,11 +32,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Self-contained publish failed.' }
 
           [IO.File]::WriteAllText((Join-Path $package 'BUILD.txt'), "$env:GITHUB_SHA`n")
+          [IO.File]::WriteAllText((Join-Path $package 'BUILD-NUMBER.txt'), "$env:GITHUB_RUN_NUMBER`n")
           New-Item -ItemType Directory -Force $deliver | Out-Null
           $zip = Join-Path $deliver 'SharpCap-Windows-x64.zip'
           Compress-Archive -Path "$package/*" -DestinationPath $zip -CompressionLevel Optimal
           Expand-Archive -LiteralPath $zip -DestinationPath $extracted
           if ((Get-Content -Raw (Join-Path $extracted 'BUILD.txt')).Trim() -ne $env:GITHUB_SHA) { throw 'Wrong build commit.' }
+          if ((Get-Content -Raw (Join-Path $extracted 'BUILD-NUMBER.txt')).Trim() -ne $env:GITHUB_RUN_NUMBER) { throw 'Wrong build number.' }
 
           $application = Join-Path $extracted 'SharpCap.exe'
           if (!(Test-Path -LiteralPath $application) -or !(Test-Path -LiteralPath (Join-Path $extracted 'coreclr.dll'))) { throw 'The zipped app or bundled runtime is missing.' }
