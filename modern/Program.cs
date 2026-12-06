@@ -42,11 +42,7 @@ internal static class Program
                 return 2;
             }
 
-            var form = new CaptureForm();
-            if (openPath is not null)
-                form.TryImportImage(openPath);
-            Application.Run(form);
-            return 0;
+            return RunApplication(openPath);
         }
         catch (Exception ex) when (smoke || desktopSmoke || quickSmoke)
         {
@@ -54,4 +50,61 @@ internal static class Program
             return 1;
         }
     }
+
+    private static int RunApplication(string? openPath)
+    {
+        try
+        {
+            string instanceName = ImageOpenPipe.InstanceName();
+            using var instance = new Mutex(initiallyOwned: true, "Local\\" + instanceName, out bool firstInstance);
+            if (!firstInstance)
+            {
+                if (openPath is null)
+                    return ShowOpenError("SharpCap is already open. Use its taskbar or tray icon.");
+
+                string fullPath = Path.GetFullPath(openPath);
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                ImageOpenResponse result = ImageOpenPipe.ForwardAsync(instanceName, fullPath, timeout.Token)
+                    .GetAwaiter().GetResult();
+                return result switch
+                {
+                    ImageOpenResponse.Opened => 0,
+                    ImageOpenResponse.Busy => ShowOpenError("SharpCap is busy capturing. Try opening the file again afterward."),
+                    _ => ShowOpenError("SharpCap could not open that file. Choose one local PNG or JPEG and try again."),
+                };
+            }
+
+            ImageOpenPipe? server = null;
+            try
+            {
+                var form = new CaptureForm();
+                form.Shown += (_, _) => server ??= new ImageOpenPipe(instanceName, form.OpenForwardedImageAsync);
+                if (openPath is not null)
+                    form.TryImportImage(openPath);
+                Application.Run(form);
+                return 0;
+            }
+            finally
+            {
+                server?.Dispose();
+                instance.ReleaseMutex();
+            }
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or OperationCanceledException or UnauthorizedAccessException)
+        {
+            return ShowOpenError("SharpCap could not reach its running window. Make sure both launches use the same Windows account and permission level, then try again.");
+        }
+        catch (ArgumentException)
+        {
+            return ShowOpenError("The image path is invalid.");
+        }
+    }
+
+    private static int ShowOpenError(string message)
+    {
+        Console.Error.WriteLine(message);
+        MessageBox.Show(message, "SharpCap", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return 2;
+    }
+
 }
