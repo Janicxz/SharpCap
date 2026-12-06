@@ -39,7 +39,9 @@ if ($numberStamp -cne $BuildNumber.ToString([Globalization.CultureInfo]::Invaria
 # Prefer the installed compiler over Chocolatey's PATH shim, which has no Inno file version.
 $installed = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
 $compilerCommand = Get-Command ISCC.exe -CommandType Application -ErrorAction SilentlyContinue
-$compiler = if (Test-Path -LiteralPath $installed -PathType Leaf) {
+$compiler = if ($env:SHARPCAP_ISCC) {
+    (Resolve-Path -LiteralPath $env:SHARPCAP_ISCC).ProviderPath
+} elseif (Test-Path -LiteralPath $installed -PathType Leaf) {
     $installed
 } elseif ($null -ne $compilerCommand) {
     $compilerCommand.Source
@@ -47,7 +49,7 @@ $compiler = if (Test-Path -LiteralPath $installed -PathType Leaf) {
     throw 'Inno Setup 6 compiler not found. Use the windows-2025 CI runner or install Inno Setup 6 from https://jrsoftware.org/.'
 }
 $compilerVersion = (Get-Item -LiteralPath $compiler).VersionInfo
-if ($compilerVersion.FileMajorPart -eq 6 -and $compilerVersion.FileMinorPart -ge 5) {
+if ($env:SHARPCAP_ISCC -or ($compilerVersion.FileMajorPart -eq 6 -and $compilerVersion.FileMinorPart -ge 5)) {
     Write-Host "Using Inno Setup $($compilerVersion.FileVersion)"
 } else {
     # Some supported Inno command shims have an empty version resource. Query the compiler.
