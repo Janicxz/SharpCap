@@ -22,6 +22,8 @@ internal sealed class CaptureForm : Form
     private readonly string? settingsPath;
     private QuickCaptureOptions quickOptions;
     private bool updatingQuickOptions;
+    private readonly string? regionAccentPath;
+    private Color regionAccent = RegionAccent.Default;
     private bool capturing;
     private bool modalBusy;
     private readonly string? hotkeySettingsPath;
@@ -34,6 +36,8 @@ internal sealed class CaptureForm : Form
         quickOptions = settingsPath is null ? new() : QuickCaptureSettings.Load(settingsPath);
         hotkeySettingsPath = loadSettings ? CaptureHotkeySettings.DefaultPath : null;
         hotkeyOptions = hotkeySettingsPath is null ? CaptureHotkeyOptions.Defaults : CaptureHotkeySettings.Load(hotkeySettingsPath);
+        regionAccentPath = settingsPath is null ? null : RegionAccent.PathFor(settingsPath);
+        if (regionAccentPath is not null) regionAccent = RegionAccent.Load(regionAccentPath);
         Text = "SharpCap";
         MinimumSize = new Size(520, 360);
         ClientSize = new Size(840, 550);
@@ -43,13 +47,15 @@ internal sealed class CaptureForm : Form
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Padding = new Padding(6), WrapContents = true };
         var configureHotkeys = new Button { Text = "Hotkeys…", AutoSize = true, AccessibleName = "Configure global capture hotkeys" };
-        buttons.Controls.AddRange([screen, region, paste, copy, save, configureHotkeys]);
         configureHotkeys.Click += (_, _) => ConfigureHotkeys();
         Shown += (_, _) =>
         {
             if (hotkeyOptions.Enabled && ApplyHotkeyRegistrations(hotkeyOptions) is { } problem)
                 status.Text = $"Hotkeys not active: {problem}";
         };
+        var highlight = new Button { Text = "Highlight color…", AutoSize = true };
+        highlight.Click += (_, _) => ChooseRegionAccent();
+        buttons.Controls.AddRange([screen, region, paste, copy, save, configureHotkeys, highlight]);
         var quickButtons = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Padding = new Padding(6, 0, 6, 4), WrapContents = true, AccessibleName = "After capture" };
         quickButtons.Controls.Add(new Label { Text = "After capture:", AutoSize = true, Margin = new Padding(3, 8, 8, 3) });
@@ -124,11 +130,10 @@ internal sealed class CaptureForm : Form
             await Task.Delay(180);
             if (IsDisposed) return;
 
-            var primary = Screen.PrimaryScreen ?? throw new InvalidOperationException("No primary display is available.");
-            Rectangle screenBounds = primary.Bounds;
             Bitmap? screenshot = selectRegion
-                ? captureWorkflow.AcquireRegion(screenBounds, frame => SelectRegion(frame, screenBounds))
-                : captureWorkflow.AcquireScreen(screenBounds);
+                ? DesktopRegion.Select(regionAccent)
+                : captureWorkflow.AcquireScreen(Screen.PrimaryScreen?.Bounds
+                    ?? throw new InvalidOperationException("No primary display is available."));
 
             if (screenshot is null)
             {
@@ -149,11 +154,17 @@ internal sealed class CaptureForm : Form
         }
     }
 
-    private static Rectangle? SelectRegion(Bitmap frame, Rectangle screenBounds)
+    private void ChooseRegionAccent()
     {
-        // The workflow owns the full frame until this modal picker returns.
-        using var overlay = new RegionPicker(frame, screenBounds);
-        return overlay.ShowDialog() == DialogResult.OK ? overlay.Selection : null;
+        using var picker = new ColorDialog { Color = regionAccent, FullOpen = true };
+        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        regionAccent = picker.Color;
+        if (regionAccentPath is null) return;
+        try { RegionAccent.Save(regionAccentPath, regionAccent); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            status.Text = "The highlight will not be remembered for next time.";
+        }
     }
 
     private bool FinishCapture(Bitmap bitmap)

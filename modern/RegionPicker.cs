@@ -3,19 +3,28 @@ namespace SharpCap;
 internal sealed class RegionPicker : Form
 {
     private readonly Bitmap screenshot;
+    private readonly DesktopRegion desktop;
+    private readonly IReadOnlyList<Rectangle> windows;
+    private readonly Color accent;
     private Point? start;
     private Point end;
+    private bool dragging;
     internal Rectangle Selection { get; private set; }
+    internal bool LayoutMismatch { get; private set; }
 
-    internal RegionPicker(Bitmap screenshot, Rectangle bounds)
+    internal RegionPicker(Bitmap screenshot, DesktopRegion desktop, IReadOnlyList<Rectangle> windows, Color accent)
     {
         this.screenshot = screenshot;
+        this.desktop = desktop;
+        this.windows = windows;
+        this.accent = accent;
+        end = Cursor.Position;
         Text = "SharpCap region selection";
-        AccessibleDescription = "Drag a rectangle to capture it. Press Escape to cancel.";
+        AccessibleDescription = "Click a highlighted window or drag a region. Press Escape or right-click to cancel.";
         AutoScaleMode = AutoScaleMode.None;
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
-        Bounds = bounds;
+        Bounds = desktop.Bounds;
         ShowInTaskbar = false;
         TopMost = true;
         DoubleBuffered = true;
@@ -23,51 +32,89 @@ internal sealed class RegionPicker : Form
         Cursor = Cursors.Cross;
     }
 
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        Bounds = desktop.Bounds;
+        VerifyLayout();
+    }
+
+    private bool VerifyLayout()
+    {
+        if (ClientSize == desktop.Bounds.Size && PointToScreen(Point.Empty) == desktop.Bounds.Location)
+            return true;
+        LayoutMismatch = true;
+        Cancel();
+        return false;
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        // A single borderless window owns the physical-pixel snapshot. Windows
+        // may suggest logical resize on a DPI transition; never rescale the canvas.
+        e.Cancel = true;
+        Bounds = desktop.Bounds;
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.DrawImageUnscaled(screenshot, Point.Empty);
         using var shade = new SolidBrush(Color.FromArgb(112, Color.Black));
         e.Graphics.FillRectangle(shade, ClientRectangle);
-        if (start is Point anchor)
+        Rectangle area = dragging && start is Point anchor
+            ? desktop.DragBetween(anchor, end)
+            : desktop.WindowAt(end, windows);
+        if (area.Width > 1 && area.Height > 1)
         {
-            Rectangle area = SelectionBetween(anchor, end);
-            if (area.Width > 0 && area.Height > 0)
-            {
-                e.Graphics.DrawImage(screenshot, area, area, GraphicsUnit.Pixel);
-                using var pen = new Pen(Color.Gold, 2);
-                e.Graphics.DrawRectangle(pen, area);
-            }
+            e.Graphics.DrawImage(screenshot, area, area, GraphicsUnit.Pixel);
+            using var pen = new Pen(accent, 2);
+            e.Graphics.DrawRectangle(pen, area.X, area.Y, area.Width - 1, area.Height - 1);
         }
-        else
+
+        if (start is null && area.IsEmpty)
         {
-            const string text = "Drag to select a region. Press Esc to cancel.";
-            var size = TextRenderer.MeasureText(text, Font);
-            e.Graphics.FillRectangle(Brushes.Black, 14, 14, size.Width + 12, size.Height + 8);
-            TextRenderer.DrawText(e.Graphics, text, Font, new Point(20, 18), Color.White);
+            const string text = "Click a window or drag an area. Esc / right-click cancels.";
+            Size size = TextRenderer.MeasureText(text, Font);
+            Point hint = PointToClient(end);
+            hint.X = Math.Clamp(hint.X + 14, 0, Math.Max(0, ClientSize.Width - size.Width - 14));
+            hint.Y = Math.Clamp(hint.Y + 20, 0, Math.Max(0, ClientSize.Height - size.Height - 8));
+            e.Graphics.FillRectangle(Brushes.Black, hint.X, hint.Y, size.Width + 12, size.Height + 8);
+            TextRenderer.DrawText(e.Graphics, text, Font, new Point(hint.X + 6, hint.Y + 4), Color.White);
         }
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
+        if (e.Button == MouseButtons.Right)
+        {
+            Cancel();
+            return;
+        }
         if (e.Button != MouseButtons.Left) return;
-        start = end = e.Location;
+        start = end = PointToScreen(e.Location);
+        dragging = false;
         Capture = true;
         Invalidate();
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
-        if (start is null) return;
-        end = e.Location;
+        end = PointToScreen(e.Location);
+        if (start is Point anchor)
+            dragging |= OutsideClickThreshold(anchor, end);
         Invalidate();
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
-        if (e.Button != MouseButtons.Left || start is not Point anchor) return;
+        if (e.Button != MouseButtons.Left || start is not Point anchor || !VerifyLayout()) return;
+        end = PointToScreen(e.Location);
+        dragging |= OutsideClickThreshold(anchor, end);
         Capture = false;
         start = null;
-        Selection = SelectionBetween(anchor, e.Location);
+        Selection = dragging ? desktop.DragBetween(anchor, end) : desktop.WindowAt(anchor, windows);
+        dragging = false;
         if (Selection is { Width: > 1, Height: > 1 })
             DialogResult = DialogResult.OK;
         else
@@ -77,11 +124,17 @@ internal sealed class RegionPicker : Form
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
         if (keyData != Keys.Escape) return base.ProcessCmdKey(ref msg, keyData);
-        DialogResult = DialogResult.Cancel;
+        Cancel();
         return true;
     }
 
-    private Rectangle SelectionBetween(Point a, Point b) => Rectangle.Intersect(
-        Rectangle.FromLTRB(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Max(a.X, b.X), Math.Max(a.Y, b.Y)),
-        new Rectangle(Point.Empty, screenshot.Size));
+    private void Cancel()
+    {
+        Capture = false;
+        Selection = Rectangle.Empty;
+        DialogResult = DialogResult.Cancel;
+    }
+
+    private static bool OutsideClickThreshold(Point start, Point end) =>
+        Math.Abs(start.X - end.X) >= 4 || Math.Abs(start.Y - end.Y) >= 4;
 }
