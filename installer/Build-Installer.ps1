@@ -63,11 +63,11 @@ if ($env:SHARPCAP_ISCC -or ($compilerVersion.FileMajorPart -eq 6 -and $compilerV
 $installer = Join-Path $destination 'SharpCap-Windows-x64-Setup.exe'
 if (Test-Path -LiteralPath $installer) { throw "Refusing to overwrite an existing installer: $installer" }
 $defines = @(
-    "--define=PublishDir=$source",
-    "--define=OutputDir=$destination",
-    "--define=BuildNumber=$BuildNumber",
-    "--define=ProductIdentity=$ProductIdentity",
-    "--define=ProductName=$ProductName"
+    "/DPublishDir=$source",
+    "/DOutputDir=$destination",
+    "/DBuildNumber=$BuildNumber",
+    "/DProductIdentity=$ProductIdentity",
+    "/DProductName=$ProductName"
 )
 & $compiler @defines (Join-Path $PSScriptRoot 'SharpCap.iss') | Out-Host
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $installer -PathType Leaf)) {
