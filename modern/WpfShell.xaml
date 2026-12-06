@@ -7,6 +7,8 @@
     <Window.Resources>
         <Style TargetType="Button">
             <Setter Property="Padding" Value="14,9"/>
+            <Setter Property="MinWidth" Value="84"/>
+            <Setter Property="MinHeight" Value="35"/>
             <Setter Property="Margin" Value="0,0,8,0"/>
             <Setter Property="Background" Value="White"/>
             <Setter Property="Foreground" Value="#17243B"/>
