@@ -4,6 +4,8 @@ From a clean checkout, build with the .NET 10 SDK and run the smoke command from
 
 The initial revival passed its native smoke test on Windows 11 with the .NET Desktop Runtime 10.0.15. This verified a real WinForms window handle, crop geometry and PNG pixels; it did not capture the desktop or test the clipboard.
 
+The packaged test also runs `SharpCap.exe --desktop-smoke-test` from the extracted ZIP on a Windows desktop. It displays a synthetic color chart, captures only the chart interior, verifies all its pixels, and checks that they survive PNG export and reopening. The test stops rather than saving a screenshot if the chart cannot be verified. No personal desktop images are recorded or attached.
+
 ## Interactive check
 
 Use an ordinary Windows account with no admin rights. Open a simple high-contrast test image or blank Paint canvas. Don't use private desktop contents in test fixtures or screenshots attached to issues.

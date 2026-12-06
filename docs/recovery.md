@@ -13,7 +13,7 @@ The newer installer is a native self-extractor. Its embedded RAR payload was ext
 
 ## What this repository contains
 
-The public code is a new implementation of the original local capture workflow, rather than a verbatim copy of the archived program. It uses .NET 10 Windows Forms and does not depend on old packaged components. The archived executables, recovered legacy code and artwork, installer scripts, old service details, and third-party DLLs aren't included. This keeps the archival recovery separate while ownership and redistribution of old bundled parts are unclear. No license for the historical materials is implied.
+The public code is a new implementation of the original local capture workflow, rather than a verbatim copy of the archived program. It uses .NET 10 Windows Forms and does not depend on old packaged components. The original app executables, installer scripts, artwork and third-party DLLs aren't included. The [Horobox archive](../archive/horobox/README.md) contains the owner-authorized uploader listing and original IUploader interface DLL, separate from the modern app. This keeps the archival recovery separate while ownership and redistribution of old bundled parts are unclear. No license for the historical materials is implied.
 
 An alternate compile-only experiment retargeted the recovered 2013 main app to .NET 10 with replacements for a legacy Web Forms combo-box item and JSON deserialization. That is not the shipped code path. It would still need work on resource and clipboard behavior and a review of the old updater and upload providers. See [Microsoft's WinForms serialization migration notes](https://learn.microsoft.com/dotnet/standard/serialization/binaryformatter-migration-guide/winforms-applications).
 

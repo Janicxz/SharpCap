@@ -8,6 +8,7 @@ internal static class Program
     private static int Main(string[] args)
     {
         bool smoke = args is ["--smoke-test"];
+        bool desktopSmoke = args is ["--desktop-smoke-test"];
         try
         {
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
@@ -19,13 +20,19 @@ internal static class Program
                 Console.WriteLine("SharpCap smoke: PASS (PNG round trip, crop and WinForms handle)");
                 return 0;
             }
+            if (desktopSmoke)
+            {
+                DesktopSmoke.Run();
+                Console.WriteLine("SharpCap desktop smoke: PASS (visible fixture captured with CopyFromScreen and verified after PNG round trip)");
+                return 0;
+            }
 
             Application.Run(new CaptureForm());
             return 0;
         }
-        catch (Exception ex) when (smoke)
+        catch (Exception ex) when (smoke || desktopSmoke)
         {
-            Console.Error.WriteLine($"SharpCap smoke: FAIL ({ex})");
+            Console.Error.WriteLine($"SharpCap {(desktopSmoke ? "desktop smoke" : "smoke")}: FAIL ({ex})");
             return 1;
         }
     }
@@ -87,6 +94,9 @@ internal static class Smoke
         using Bitmap clipped = CaptureImage.Crop(sample, new Rectangle(2, 1, 2, 3));
         if (clipped.Size != new Size(2, 3) || clipped.GetPixel(0, 0).ToArgb() != Color.DeepPink.ToArgb())
             throw new InvalidDataException("Crop dimensions or pixels did not match.");
+        using Bitmap edge = CaptureImage.Crop(sample, new Rectangle(-2, -1, 5, 3));
+        if (edge.Size != new Size(3, 2) || edge.GetPixel(2, 1).ToArgb() != Color.DeepPink.ToArgb())
+            throw new InvalidDataException("A partially outside crop was not clipped to the image.");
 
         try
         {
