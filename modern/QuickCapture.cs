@@ -5,7 +5,8 @@ namespace SharpCap;
 
 // SavePng retains its original JSON name for existing preference files; it now enables saving in the selected format.
 internal sealed record QuickCaptureOptions(
-    bool CopyImage = false, bool SavePng = false, string? Folder = null, ImageExportOptions? Export = null)
+    bool CopyImage = false, bool SavePng = false, string? Folder = null, ImageExportOptions? Export = null,
+    string? LastSavedFolder = null)
 {
     internal ImageExportOptions Output => (Export ?? new()).Normalized();
 }

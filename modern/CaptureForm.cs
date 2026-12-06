@@ -282,7 +282,10 @@ internal sealed class CaptureForm : Form
         guide.Name = "QuickGuideCommand";
         help.DropDownItems.Add(guide);
         help.DropDownItems.Add(Command("&About SharpCap", ShowAbout));
-        menu.Items.AddRange([file, capture, help]);
+        var gallery = Command("&Gallery", OpenGallery, Keys.Control | Keys.G);
+        gallery.Name = "GalleryCommand";
+        gallery.ToolTipText = "Browse screenshots saved on disk (Ctrl+G)";
+        menu.Items.AddRange([file, capture, gallery, help]);
         return menu;
 
         static ToolStripMenuItem Command(string text, Action run, Keys shortcut = Keys.None)
@@ -290,6 +293,40 @@ internal sealed class CaptureForm : Form
             var item = new ToolStripMenuItem(text) { ShortcutKeys = shortcut };
             item.Click += (_, _) => run();
             return item;
+        }
+    }
+
+    private void OpenGallery()
+    {
+        if (capturing || modalBusy || IsDisposed) return;
+        using var gallery = new GalleryWindow(quickOptions.LastSavedFolder ?? quickOptions.Folder);
+        if (ShowCaptureDialog(() => gallery.ShowDialog(this)) != DialogResult.OK ||
+            gallery.SelectedPath is not { } path)
+            return;
+        try
+        {
+            SetPreview(ScreenshotGallery.Open(path));
+            status.Text = $"Opened {Path.GetFileName(path)} from the gallery.";
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
+        {
+            status.Text = ex is InvalidDataException ? ex.Message : "Could not open this image. It may have moved.";
+        }
+    }
+
+    private void RememberSavedFolder(string file)
+    {
+        try
+        {
+            if (Path.GetDirectoryName(file) is not { } folder) return;
+            folder = ScreenshotGallery.EnsureLocal(folder);
+            if (string.Equals(folder, quickOptions.LastSavedFolder, StringComparison.OrdinalIgnoreCase)) return;
+            quickOptions = quickOptions with { LastSavedFolder = folder };
+            if (settingsPath is not null) QuickCaptureSettings.Save(settingsPath, quickOptions);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
+        {
+            // Saving the screenshot succeeded; remembering an eligible gallery folder is optional.
         }
     }
 
@@ -450,6 +487,7 @@ internal sealed class CaptureForm : Form
     {
         SetPreview(bitmap);
         var actions = QuickCapture.Run(bitmap, quickOptions, Clipboard.SetImage);
+        if (actions.SavedPath is { } savedPath) RememberSavedFolder(savedPath);
         if (actions.StatusText() is { } message)
             status.Text = message;
         ReportFeedback(CaptureFeedback.FromQuickActions(actions));
@@ -762,6 +800,7 @@ internal sealed class CaptureForm : Form
         try
         {
             ImageExport.Save(image, dialog.FileName, output, overwrite: true);
+            RememberSavedFolder(dialog.FileName);
             status.Text = $"Saved {Path.GetFileName(dialog.FileName)}.";
         }
         catch (Exception ex)

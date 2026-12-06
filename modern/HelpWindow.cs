@@ -83,7 +83,9 @@ internal sealed class HelpWindow : Form
             "In Settings → Capture, turn on automatic copy, automatic save, or both. Choose a folder for automatic saves. These options start off and run only after a successful capture, not after opening or pasting an image.");
         Section("4. Set up keyboard shortcuts",
             "Settings → Capture → Hotkeys lets you enable and change global shortcuts. The defaults are Ctrl+Shift+F9 for the primary screen and Ctrl+Shift+F10 for a region. They also work while SharpCap is in the tray.");
-        Section("5. Share only when you choose",
+        Section("5. Find a screenshot you saved",
+            "Open Gallery or press Ctrl+G. It starts in your last local save folder, or the automatic save folder if you haven't saved anything yet. Choose another folder to browse it without changing where captures are saved.");
+        Section("6. Share only when you choose",
             "Captures stay on your PC by default. To share the current preview, choose Upload, enter a compatible HTTPS endpoint you trust, and confirm the upload. No service is selected by default.");
         guide.Select(0, 0);
         guide.ScrollToCaret();
