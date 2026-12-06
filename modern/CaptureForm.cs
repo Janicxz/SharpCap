@@ -100,7 +100,12 @@ internal sealed class CaptureForm : Form
                 ChangeQuickOptions(quickOptions with { Export = dialog.SelectedOptions });
         };
         var bar = new StatusStrip();
+        status.Spring = true;
+        status.TextAlign = ContentAlignment.MiddleLeft;
         bar.Items.Add(status);
+        var updates = new ToolStripStatusLabel("Check for updates…") { IsLink = true, Alignment = ToolStripItemAlignment.Right };
+        updates.Click += async (_, _) => await CheckForUpdatesAsync(updates);
+        bar.Items.Add(updates);
         Controls.Add(preview);
         Controls.Add(quickButtons);
         Controls.Add(buttons);
@@ -141,6 +146,40 @@ internal sealed class CaptureForm : Form
             tray.DoubleClick += (_, _) => ShowWindow();
             Shown += (_, _) => tray.Visible = true;
             Resize += (_, _) => { if (WindowState == FormWindowState.Minimized) Hide(); };
+        }
+    }
+
+    private async Task CheckForUpdatesAsync(ToolStripStatusLabel link)
+    {
+        if (!link.Enabled) return;
+        link.Enabled = false;
+        status.Text = "Checking GitHub Releases…";
+        try
+        {
+            var current = ReleaseUpdates.ReadCurrentBuild(Path.Combine(AppContext.BaseDirectory, "BUILD-NUMBER.txt"));
+            var release = await ReleaseUpdates.CheckAsync(current, CancellationToken.None);
+            if (IsDisposed) return;
+            status.Text = release.Status switch
+            {
+                UpdateStatus.Available => $"SharpCap build {release.Latest} is available.",
+                UpdateStatus.LocalBuild => $"Latest published build: {release.Latest}. This copy has no build number.",
+                UpdateStatus.Current when current > release.Latest => "This build is newer than the latest published build.",
+                UpdateStatus.Current => "SharpCap is up to date.",
+                _ => "Could not check for a SharpCap update. Try again later.",
+            };
+            if (release.Page is not null &&
+                ShowCaptureDialog(() => MessageBox.Show(this, status.Text + "\n\nOpen the release page for the ZIP and SHA-256 checksum? Nothing will be installed.",
+                    "SharpCap updates", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2))
+                    == DialogResult.Yes)
+                Process.Start(new ProcessStartInfo(release.Page.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            if (!IsDisposed) status.Text = "Could not open the release page.";
+        }
+        finally
+        {
+            if (!IsDisposed) link.Enabled = true;
         }
     }
 

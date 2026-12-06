@@ -21,15 +21,15 @@ dotnet run --project modern/SharpCap.csproj -c Release
 - **Hotkeys…** lets you opt into global capture shortcuts. The defaults are **Ctrl+Shift+F9** for screen and **Ctrl+Shift+F10** for region. You can change or disable them, and they stay available when SharpCap is in the tray.
 - **Capture screen** grabs the primary display.
 - **Capture region** lets you drag across displays or click a highlighted window to crop its visible area. Press **Esc** or right-click to cancel. **Highlight color…** changes the selection outline.
-- **After capture**: turn on **Copy image after capture** and/or **Save file after capture**. Pick a save folder once; new captures get their own files without a Save As dialog. Both options start off, and SharpCap remembers them.
+- **After capture**: turn on **Copy image after capture** and/or **Save after capture**. Pick a save folder once; new captures get their own files without a Save As dialog. Both options start off, and SharpCap remembers them.
 - **Open image…** or drag a local PNG/JPEG into the preview. From the command line, use `SharpCap.exe --open "C:\Pictures\image.png"`. Opening an image does not run any quick capture actions.
 - **Paste image** imports an image already on the Windows clipboard. **Copy image** puts the current preview on the clipboard.
-- **Save as…** saves the current preview using the format set in **Export options…**. PNG is the default; JPEG has a quality slider, and shadows only affect exported files. **Open output folder** opens the selected quick-save location.
+- **Save as…** saves the current preview using the format set in **Save options…**. PNG is the default; JPEG has a quality slider, and shadows only affect exported files. **Open output folder** opens the selected quick-save location.
 - **Feedback…** lets you opt into Windows tray notifications and a built-in sound. Both are off by default. The session diagnostics list reports only capture outcomes, not filenames, clipboard contents, or screenshots.
 - **Upload…** is for a compatible HTTPS endpoint you configure yourself. SharpCap sends only the preview, only after you click Upload. [Endpoint requirements](docs/upload.md) describe the request and response.
 - **Minimize to tray** hides the window but keeps quick actions available. A successful tray capture with a quick action enabled leaves the window hidden. Closing the window quits the app.
 
-Capture and clipboard access happen only when you choose those commands. The opt-in quick actions run only after a successful screen or region capture, never on a cancelled selection or when pasting an existing image. There is no default upload service, automatic updater, autorun, keyboard hook, or installer. Global shortcuts are explicitly registered with Windows. Current limitations include the full-screen button targeting the primary display and no guarantee of capturing protected video, exclusive fullscreen apps, hidden window content, or the Windows secure desktop.
+Capture and clipboard access happen only when you choose those commands. The opt-in quick actions run only after a successful screen or region capture, never on a cancelled selection or when pasting an existing image. There is no default upload service, automatic updater, autorun, keyboard hook, or installer. Global shortcuts are explicitly registered with Windows. **Check for updates…** contacts GitHub only when clicked and never downloads or installs a build on its own. Current limitations include the full-screen button targeting the primary display and no guarantee of capturing protected video, exclusive fullscreen apps, hidden window content, or the Windows secure desktop.
 
 ## Build and test
 
