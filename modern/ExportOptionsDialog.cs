@@ -34,8 +34,8 @@ internal sealed class ExportOptionsDialog : Form
         AcceptButton = ok;
         CancelButton = cancel;
 
-        format.Items.AddRange(["PNG (lossless)", "JPEG"]);
-        format.SelectedIndex = options.Format == ExportFormat.Jpeg ? 1 : 0;
+        format.Items.AddRange(["PNG (lossless)", "JPEG", "BMP", "GIF (indexed color)", "TIFF"]);
+        format.SelectedIndex = (int)options.Format;
         quality.Value = options.JpegQuality;
         quality.Enabled = format.SelectedIndex == 1;
         shadow.Checked = options.DropShadow;
@@ -43,5 +43,5 @@ internal sealed class ExportOptionsDialog : Form
     }
 
     internal ImageExportOptions SelectedOptions => new(
-        format.SelectedIndex == 1 ? ExportFormat.Jpeg : ExportFormat.Png, (int)quality.Value, shadow.Checked);
+        (ExportFormat)format.SelectedIndex, (int)quality.Value, shadow.Checked);
 }

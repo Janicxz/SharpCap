@@ -54,6 +54,7 @@ internal static class QuickCaptureSmoke
             var missing = QuickCapture.Run(image, both with { Folder = Path.Combine(root, "missing") }, Clipboard.SetImage);
             Check(missing.Copied && missing.SavedPath is null && missing.SaveError is not null, "Missing folder was not isolated from copy.");
             VerifyExport(root, prefs, image, both);
+            VerifyRasterFormats(root, image);
         }
         finally
         {
@@ -118,6 +119,23 @@ internal static class QuickCaptureSmoke
         Check(low.RawFormat.Guid == ImageFormat.Jpeg.Guid && high.RawFormat.Guid == ImageFormat.Jpeg.Guid
             && low.Size == chart.Size && high.Size == chart.Size, "Non-shadow JPEG round-trip changed the format or dimensions.");
         Check(new FileInfo(highPath).Length > new FileInfo(lowPath).Length, "The JPEG quality setting had no effect.");
+    }
+
+    private static void VerifyRasterFormats(string root, Bitmap fixture)
+    {
+        var expected = new[] { (ExportFormat.Bmp, ImageFormat.Bmp), (ExportFormat.Gif, ImageFormat.Gif),
+            (ExportFormat.Tiff, ImageFormat.Tiff) };
+        foreach (var (format, imageFormat) in expected)
+        {
+            var options = new ImageExportOptions(format);
+            var outcome = QuickCapture.Run(fixture, new QuickCaptureOptions(false, true, root, options), _ => { });
+            Check(outcome.SavedPath is not null && outcome.SaveError is null, $"{format} did not save.");
+            using var decoded = new Bitmap(outcome.SavedPath!);
+            Check(decoded.RawFormat.Guid == imageFormat.Guid && decoded.Size == fixture.Size,
+                $"{format} did not decode as the selected format or dimensions changed.");
+            Check(options.AcceptsPath(outcome.SavedPath!), $"{format} wrote the wrong extension.");
+        }
+        Check(new ImageExportOptions(ExportFormat.Tiff).AcceptsPath("screenshot.TIFF"), "Missing TIFF alias.");
     }
 
     private static void Verify(Bitmap image) =>
