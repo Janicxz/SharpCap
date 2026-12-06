@@ -93,14 +93,15 @@ internal static class Smoke
                     {
                         if (settings.Controls.Find("SettingsTabs", true).SingleOrDefault() is TabControl tabs)
                         {
-                            var capture = tabs.TabPages[0].Controls.OfType<FlowLayoutPanel>().Single();
-                            var windows = tabs.TabPages[1].Controls.OfType<FlowLayoutPanel>().Single();
-                            var copy = capture.Controls.OfType<CheckBox>().Single(c => c.Text.StartsWith("Copy image"));
+                            var copy = settings.Controls.Find("QuickCopySetting", true).OfType<CheckBox>().Single();
                             verified = settings.Visible && settings.Modal && settings.Owner == form
                                 && tabs.TabPages[0].Text == "Capture" && tabs.TabPages[1].Text == "Windows"
-                                && windows.Controls.OfType<Button>().Any(b => b.Text == "Windows startup…")
-                                && copy.Checked == (attempt > 0);
+                                && copy.Visible && copy.CanSelect && copy.Checked == (attempt > 0);
                             if (attempt == 0) copy.Checked = true;
+                            tabs.SelectedIndex = 1;
+                            verified &= tabs.TabPages[1].Controls.Find("StartupSetting", true)
+                                .OfType<Button>().Any(button => button.Visible && button.CanSelect);
+                            tabs.SelectedIndex = 0;
                         }
                     }
                     finally { settings.DialogResult = DialogResult.OK; }
@@ -110,12 +111,38 @@ internal static class Smoke
                 if (!verified || !form.Enabled)
                     throw new InvalidDataException("Settings did not open modally, retain a changed option, or return to capture.");
             }
+            VerifyHelpMenu(form);
             form.SetPreview(new Bitmap(decoded));
             if (views.SelectedTab?.Text != "Preview" ||
                 form.Controls.Find("CapturePreview", true).SingleOrDefault() is not PictureBox { Visible: true })
                 throw new InvalidDataException("A new image did not open a visible preview.");
         }
         finally { form.Hide(); }
+    }
+
+    private static void VerifyHelpMenu(CaptureForm form)
+    {
+        if (form.MainMenuStrip?.Items.Find("QuickGuideCommand", true).SingleOrDefault() is not ToolStripMenuItem guide
+            || guide.ShortcutKeys != Keys.F1)
+            throw new InvalidDataException("The offline help menu or its F1 shortcut is missing.");
+        bool verified = false;
+        using var inspect = new System.Windows.Forms.Timer { Interval = 100 };
+        inspect.Tick += (_, _) =>
+        {
+            inspect.Stop();
+            if (Application.OpenForms.OfType<HelpWindow>().SingleOrDefault() is not { } help)
+                return;
+            try
+            {
+                verified = help.Visible && help.Modal && help.Owner == form
+                    && help.Controls.Find("QuickGuideText", true).Any(control => control.Visible);
+            }
+            finally { help.DialogResult = DialogResult.OK; }
+        };
+        inspect.Start();
+        guide.PerformClick();
+        if (!verified || !form.Enabled)
+            throw new InvalidDataException("The Help menu did not open a usable guide and return to capture.");
     }
 
     private static void VerifyCaptureWorkflow(Bitmap sample)
