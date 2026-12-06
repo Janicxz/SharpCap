@@ -1,0 +1,165 @@
+using System;
+using System.Drawing;
+using System.IO;
+using System.Net;
+using System.Text.RegularExpressions;
+using System.Windows.Forms;
+
+namespace ImageUploader.Uploaders;
+
+internal class Horobox : IUploader
+{
+	private ConfigReader cfgReader = new ConfigReader("settings.ini");
+
+	private UploaderHelper helper = new UploaderHelper();
+
+	private string _username;
+
+	private string _password;
+
+	public string Status { get; set; }
+
+	public string ServiceName => "Horobox";
+
+	public TabPage SettingsTabPage { get; set; }
+
+	public Horobox(string username, string password)
+	{
+		_username = username;
+		_password = password;
+	}
+
+	public Horobox()
+	{
+	}
+
+	public void Load(TabPage settingsTab)
+	{
+		SettingsTabPage = settingsTab;
+		AddControl(SettingsTabPage);
+	}
+
+	private void AddControl(TabPage settingsTabPage)
+	{
+		if (settingsTabPage.InvokeRequired)
+		{
+			settingsTabPage.BeginInvoke((MethodInvoker)delegate
+			{
+				AddControl(settingsTabPage);
+			});
+			return;
+		}
+		GroupBox groupBox = new GroupBox();
+		groupBox.Width = 0;
+		groupBox.Height = 0;
+		groupBox.Location = new Point(58, 367);
+		groupBox.Text = "Horobox account settings";
+		groupBox.AutoSize = true;
+		Label label = new Label();
+		label.Text = "Username:";
+		label.Location = new Point(5, 20);
+		label.AutoSize = true;
+		TextBox textBox = new TextBox();
+		Point location = label.Location;
+		location.X += 100;
+		location.Y -= 2;
+		textBox.Location = location;
+		Label label2 = new Label();
+		label2.Text = "Password:";
+		location = label.Location;
+		location.Y += 20;
+		label2.Location = location;
+		label2.AutoSize = true;
+		TextBox textBox2 = new TextBox();
+		location = label2.Location;
+		location.X += 100;
+		location.Y += 2;
+		textBox2.Location = location;
+		textBox2.PasswordChar = '*';
+		settingsTabPage.Controls.Add(groupBox);
+		groupBox.Controls.Add(label);
+		groupBox.Controls.Add(textBox);
+		groupBox.Controls.Add(label2);
+		groupBox.Controls.Add(textBox2);
+		textBox.Text = cfgReader.GetValue("HoroboxUsername", "Horobox");
+		textBox2.Text = cfgReader.GetValue("HoroboxPassword", "Horobox");
+		textBox.TextChanged += txt_Horobox_User_TextChanged;
+		textBox2.TextChanged += txt_Horobox_pw_TextChanged;
+	}
+
+	private void txt_Horobox_pw_TextChanged(object sender, EventArgs e)
+	{
+		TextBox textBox = sender as TextBox;
+		cfgReader.SetValue("HoroboxPassword", textBox.Text, "Horobox");
+	}
+
+	private void txt_Horobox_User_TextChanged(object sender, EventArgs e)
+	{
+		TextBox textBox = sender as TextBox;
+		cfgReader.SetValue("HoroboxUsername", textBox.Text, "Horobox");
+	}
+
+	public string UploadImage(string file)
+	{
+		Console.WriteLine("Filename: " + file);
+		http http2 = new http();
+		string value = "";
+		string url = "https://historical-host.invalid/index.php";
+		string url2 = "https://historical-host.invalid/upload.php";
+		try
+		{
+			_username = cfgReader.GetValue("HoroboxUsername", "Horobox");
+			_password = cfgReader.GetValue("HoroboxPassword", "Horobox");
+
+			// Historical credential logging removed from the public archive.
+			if (string.IsNullOrEmpty(_username) || string.IsNullOrEmpty(_password))
+			{
+				Console.WriteLine("Horobox settings don't seem to exist");
+				cfgReader.SetValue("HoroboxUsername", "", "Horobox");
+				cfgReader.SetValue("HoroboxPassword", "", "Horobox");
+			}
+		}
+		catch (Exception ex)
+		{
+			Console.WriteLine("Failed to read Horobox config, trying to write blank entries... exception: " + ex);
+			cfgReader.SetValue("HoroboxUsername", "", "Horobox");
+			cfgReader.SetValue("HoroboxPassword", "", "Horobox");
+		}
+		if (string.IsNullOrEmpty(_username) || string.IsNullOrEmpty(_password))
+		{
+			Status = "Error! No username or password given!";
+			return null;
+		}
+		http2.HandleCookies = true;
+		http2.AddPostKey("username", _username);
+		http2.AddPostKey("password", _password);
+		http2.AddPostKey("login", "Submit");
+		http2.GetUrl(url);
+		foreach (Cookie cookie in http2.Cookies)
+		{
+			if (cookie.Name == "PHPSESSID")
+			{
+				value = cookie.Value;
+			}
+		}
+		http2.PostMode = PostMode.Multipart;
+		http2.AddPostKey("Filename", Path.GetFileName(file));
+		http2.AddPostKey("PHPSESSID", value);
+		http2.AddPostFile("file", file, helper.getContentType(file));
+		string url3 = http2.GetUrl(url2);
+		Console.WriteLine(url3);
+		Match match = Regex.Match(url3, "<a href=https://historical-host.invalid/u/*.* target=\"_blank\">");
+		string value2 = Regex.Match(match.Value, "http://([\\w+?\\.\\w+])+([a-zA-Z0-9\\~\\!\\@\\#\\$\\%\\^\\&amp;\\*\\(\\)_\\-\\=\\+\\\\\\/\\?\\.\\:\\;\\'\\,]*)?").Value;
+		Console.WriteLine("URL: " + value2);
+		Console.WriteLine("Returned regex: " + match.Value);
+		if (string.IsNullOrEmpty(value2))
+		{
+			Status = "Error! \n " + url3;
+		}
+		else
+		{
+			Status = "File uploaded succesfully.";
+		}
+		return value2;
+	}
+}

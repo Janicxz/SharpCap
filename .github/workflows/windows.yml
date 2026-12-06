@@ -9,15 +9,91 @@ permissions:
 jobs:
   smoke:
     runs-on: windows-2025
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 10.0.404
       - name: Build WinForms
         run: dotnet build modern/SharpCap.csproj -c Release
       - name: Verify native window and PNG output
         run: dotnet run --project modern/SharpCap.csproj -c Release --no-build -- --smoke-test
+      - name: Build and verify the portable ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $package = Join-Path $env:RUNNER_TEMP 'sharpcap-package'
+          $deliver = Join-Path $env:RUNNER_TEMP 'sharpcap-assets'
+          $extracted = Join-Path $env:RUNNER_TEMP 'sharpcap-zip-smoke'
+          dotnet publish modern/SharpCap.csproj -c Release -r win-x64 --self-contained true -p:DebugType=none -p:DebugSymbols=false -o $package
+          if ($LASTEXITCODE -ne 0) { throw 'Self-contained publish failed.' }
+
+          [IO.File]::WriteAllText((Join-Path $package 'BUILD.txt'), "$env:GITHUB_SHA`n")
+          New-Item -ItemType Directory -Force $deliver | Out-Null
+          $zip = Join-Path $deliver 'SharpCap-Windows-x64.zip'
+          Compress-Archive -Path "$package/*" -DestinationPath $zip -CompressionLevel Optimal
+          Expand-Archive -LiteralPath $zip -DestinationPath $extracted
+          if ((Get-Content -Raw (Join-Path $extracted 'BUILD.txt')).Trim() -ne $env:GITHUB_SHA) { throw 'Wrong build commit.' }
+
+          $application = Join-Path $extracted 'SharpCap.exe'
+          if (!(Test-Path -LiteralPath $application) -or !(Test-Path -LiteralPath (Join-Path $extracted 'coreclr.dll'))) { throw 'The zipped app or bundled runtime is missing.' }
+          foreach ($mode in @('smoke-test', 'desktop-smoke-test')) {
+            $stdout = Join-Path $env:RUNNER_TEMP "sharpcap-$mode.stdout"
+            $stderr = Join-Path $env:RUNNER_TEMP "sharpcap-$mode.stderr"
+            $p = Start-Process -FilePath $application -ArgumentList "--$mode" -WorkingDirectory $extracted -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+            if (!$p.WaitForExit(45000)) {
+              Stop-Process -Id $p.Id -ErrorAction SilentlyContinue
+              throw "Packaged $mode timed out."
+            }
+            Get-Content -LiteralPath $stdout,$stderr
+            if ($p.ExitCode -ne 0) { throw "Packaged $mode failed (exit $($p.ExitCode))." }
+          }
+
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path $deliver 'SHA256SUMS.txt'), "$hash  SharpCap-Windows-x64.zip`n", [Text.Encoding]::ASCII)
+      - name: Upload the tested ZIP and checksum
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: SharpCap-Windows-x64
+          path: ${{ runner.temp }}/sharpcap-assets/*
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  release:
+    name: Publish the verified build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: SharpCap-Windows-x64
+          path: assets
+      - name: Verify and publish both release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd assets
+          sha256sum --strict -c SHA256SUMS.txt
+          test "$(unzip -p SharpCap-Windows-x64.zip BUILD.txt | tr -d '\r\n')" = "$GITHUB_SHA"
+          tag="build-${GITHUB_RUN_NUMBER}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+            gh release download "$tag" --dir published --pattern SharpCap-Windows-x64.zip --pattern SHA256SUMS.txt
+            cmp SHA256SUMS.txt published/SHA256SUMS.txt
+            (cd published && sha256sum --strict -c SHA256SUMS.txt)
+          else
+            printf 'Automated Windows x64 build for commit `%s`.\n\nExtract the ZIP and open **SharpCap.exe**. No installer or separate .NET runtime is required. Verify the ZIP with SHA256SUMS.txt.\n\n[Build and tests](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_SHA" "$GH_REPO" "$GITHUB_RUN_ID" > ../release-notes.md
+            gh release create "$tag" SharpCap-Windows-x64.zip SHA256SUMS.txt \
+              --target "$GITHUB_SHA" --title "SharpCap Windows build $GITHUB_RUN_NUMBER" --notes-file ../release-notes.md
+          fi

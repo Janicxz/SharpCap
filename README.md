@@ -4,6 +4,12 @@ SharpCap is a small **Windows screenshot tool**. Grab your primary screen or dra
 
 This is a separate project from the astronomy application of the same name.
 
+## Download
+
+Grab the [latest Windows x64 ZIP](https://github.com/Janicxz/SharpCap/releases/latest), extract the whole folder, and open **SharpCap.exe**. The runtime comes with it; no installer required.
+
+Pull requests produce a downloadable test build in the Windows Actions run. Once a PR is merged, the tested ZIP and its SHA-256 checksum are published under Releases.
+
 ## Quick start
 
 Build on Windows with the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0):
