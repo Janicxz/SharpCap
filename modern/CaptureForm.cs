@@ -7,7 +7,7 @@ namespace SharpCap;
 internal sealed class CaptureForm : Form
 {
     private readonly PictureBox preview = new() { Name = "CapturePreview", Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom,
-        BackColor = Color.FromArgb(38, 38, 38), AccessibleName = "Capture preview" };
+        BackColor = SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(28, 33, 43), AccessibleName = "Capture preview" };
     private readonly ToolStripStatusLabel status = new("Ready. Captures stay on this PC.");
     private readonly Button screen = new() { Name = "CaptureScreenButton", Text = "Capture full screen", AutoSize = true };
     private readonly Button region = new() { Name = "CaptureRegionButton", Text = "Capture region", AutoSize = true };
@@ -42,6 +42,7 @@ internal sealed class CaptureForm : Form
     private CaptureHotkeyOptions hotkeyOptions;
     private CaptureHotkeys? hotkeys;
     private readonly SettingsWindow settingsWindow;
+    private readonly Font headingFont = new(SystemFonts.MessageBoxFont ?? SystemFonts.DefaultFont, FontStyle.Bold);
     private readonly TabControl views = new() { Name = "MainViews", Dock = DockStyle.Fill };
     private readonly TabPage capturePage = new("Capture") { UseVisualStyleBackColor = true };
     private readonly TabPage previewPage = new("Preview") { UseVisualStyleBackColor = true };
@@ -60,7 +61,7 @@ internal sealed class CaptureForm : Form
         Text = "SharpCap";
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(323, 371);
+        ClientSize = new Size(420, 345);
         MinimumSize = Size;
         StartPosition = FormStartPosition.CenterScreen;
 
@@ -117,25 +118,10 @@ internal sealed class CaptureForm : Form
 
         var minimize = new Button { Text = "Minimize to tray", AutoSize = true, Visible = enableTray };
         minimize.Click += (_, _) => WindowState = FormWindowState.Minimized;
-        // WinForms 4.34 started with a 323 × 371 tabbed window and a centered
-        // 210 × 180 group of capture commands. Keep that geometry, but leave
-        // sharing explicit and put preferences behind their own button.
-        var commands = new Panel { Width = 210, Height = 282, Top = 21, TabStop = false };
-        var captureGroup = new GroupBox { Text = "Capture", Bounds = new Rectangle(0, 0, 210, 180) };
-        PlaceButton(captureGroup, screen, 19, 34);
-        PlaceButton(captureGroup, region, 59, 34);
-        PlaceButton(captureGroup, paste, 99, 34);
-        PlaceButton(captureGroup, openOutput, 139, 25);
-        commands.Controls.Add(captureGroup);
-        PlaceButton(commands, open, 190, 25);
-        PlaceButton(commands, settings, 221, 25);
-        if (enableTray) PlaceButton(commands, minimize, 252, 25);
-        capturePage.Controls.Add(commands);
-        void CenterCommands() => commands.Left = Math.Max(0, (capturePage.ClientSize.Width - commands.Width) / 2);
-        capturePage.SizeChanged += (_, _) => CenterCommands();
+        var commands = BuildCapturePage(minimize, enableTray);
 
-        var previewActions = new TableLayoutPanel { Dock = DockStyle.Top, Height = 38,
-            ColumnCount = 3, RowCount = 1, Padding = new Padding(3), Margin = Padding.Empty };
+        var previewActions = new TableLayoutPanel { Dock = DockStyle.Top, Height = 45,
+            ColumnCount = 3, RowCount = 1, Padding = new Padding(8, 4, 8, 4), Margin = Padding.Empty };
         previewActions.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Button[] previewButtons = [copy, save, upload];
         for (int i = 0; i < previewButtons.Length; i++)
@@ -148,7 +134,14 @@ internal sealed class CaptureForm : Form
         previewPage.Controls.Add(preview);
         previewPage.Controls.Add(previewActions);
         views.TabPages.AddRange([capturePage, previewPage]);
-        CenterCommands();
+
+        preview.Paint += (_, e) =>
+        {
+            if (preview.Image is null)
+                TextRenderer.DrawText(e.Graphics, "No image yet. Capture, paste, or open one.",
+                    Font, preview.ClientRectangle, SystemInformation.HighContrast ? SystemColors.WindowText : Color.White,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
+        };
 
         var bar = new StatusStrip();
         status.Spring = true;
@@ -156,6 +149,8 @@ internal sealed class CaptureForm : Form
         bar.Items.Add(status);
         Controls.Add(views);
         Controls.Add(bar);
+        MainMenuStrip = BuildMenu();
+        Controls.Add(MainMenuStrip);
 
         screen.Click += async (_, _) => await CaptureAsync(selectRegion: false);
         region.Click += async (_, _) => await CaptureAsync(selectRegion: true);
@@ -201,11 +196,117 @@ internal sealed class CaptureForm : Form
         }
     }
 
-    private static void PlaceButton(Control parent, Button button, int top, int height)
+    private TableLayoutPanel BuildCapturePage(Button minimize, bool enableTray)
     {
-        button.AutoSize = false;
-        button.SetBounds(25, top, 160, height);
-        parent.Controls.Add(button);
+        var grid = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 7, Padding = new Padding(16, 13, 16, 12),
+            Margin = Padding.Empty, GrowStyle = TableLayoutPanelGrowStyle.FixedSize,
+            BackColor = SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(248, 250, 253),
+            ForeColor = SystemColors.WindowText,
+        };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        foreach (int height in new[] { 24, 34, 51, 15, 41 })
+            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 41));
+
+        var title = new Label { Text = "Take a screenshot", Font = headingFont, Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(3, 0, 3, 0) };
+        var description = new Label { Text = "Select an area or grab the primary screen.", Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.TopLeft, Margin = new Padding(3, 1, 3, 0) };
+        grid.Controls.Add(title, 0, 0);
+        grid.SetColumnSpan(title, 2);
+        grid.Controls.Add(description, 0, 1);
+        grid.SetColumnSpan(description, 2);
+
+        AddCommand(region, 0, 2, primary: true);
+        AddCommand(screen, 1, 2);
+        paste.Text = "Paste image";
+        AddCommand(paste, 0, 4);
+        AddCommand(open, 1, 4);
+        AddCommand(settings, 0, 6);
+        if (enableTray) AddCommand(minimize, 1, 6);
+        capturePage.Controls.Add(grid);
+        return grid;
+
+        void AddCommand(Button button, int column, int row, bool primary = false)
+        {
+            button.AutoSize = false;
+            button.Dock = DockStyle.Fill;
+            button.Margin = new Padding(3);
+            if (primary && !SystemInformation.HighContrast)
+            {
+                button.FlatStyle = FlatStyle.Flat;
+                button.FlatAppearance.BorderColor = Color.FromArgb(29, 68, 151);
+                button.FlatAppearance.MouseOverBackColor = Color.FromArgb(31, 74, 166);
+                button.FlatAppearance.MouseDownBackColor = Color.FromArgb(23, 55, 127);
+                button.UseVisualStyleBackColor = false;
+                button.BackColor = Color.FromArgb(37, 88, 192);
+                button.ForeColor = Color.White;
+                button.Font = headingFont;
+            }
+
+            grid.Controls.Add(button, column, row);
+        }
+    }
+
+    private MenuStrip BuildMenu()
+    {
+        var menu = new MenuStrip { Name = "SharpCapMenu", AccessibleName = "SharpCap menu", Dock = DockStyle.Top };
+        var file = new ToolStripMenuItem("&File");
+        file.DropDownItems.Add(Command("&Open image…", ChooseImage, Keys.Control | Keys.O));
+        var saveCommand = Command("&Save As…", SaveImage, Keys.Control | Keys.S);
+        var folderCommand = Command("Open output &folder", OpenOutputFolder);
+        file.DropDownItems.AddRange([saveCommand, folderCommand, new ToolStripSeparator(),
+            Command("Se&ttings…", OpenSettings), new ToolStripSeparator(), Command("E&xit", Close)]);
+        saveCommand.Enabled = save.Enabled;
+        folderCommand.Enabled = openOutput.Enabled;
+        save.EnabledChanged += (_, _) => saveCommand.Enabled = save.Enabled;
+        openOutput.EnabledChanged += (_, _) => folderCommand.Enabled = openOutput.Enabled;
+
+        var capture = new ToolStripMenuItem("&Capture");
+        var regionCommand = new ToolStripMenuItem("Capture &region");
+        regionCommand.Click += async (_, _) => await CaptureAsync(selectRegion: true);
+        var screenCommand = new ToolStripMenuItem("Capture &full screen");
+        screenCommand.Click += async (_, _) => await CaptureAsync(selectRegion: false);
+        var copyCommand = Command("&Copy preview", () => CopyImage(), Keys.Control | Keys.C);
+        capture.DropDownItems.AddRange([regionCommand, screenCommand, new ToolStripSeparator(),
+            Command("&Paste image", PasteImage, Keys.Control | Keys.V), copyCommand]);
+        copyCommand.Enabled = copy.Enabled;
+        copy.EnabledChanged += (_, _) => copyCommand.Enabled = copy.Enabled;
+
+        var help = new ToolStripMenuItem("&Help");
+        var guide = Command("&Quick guide", OpenHelp, Keys.F1);
+        guide.Name = "QuickGuideCommand";
+        help.DropDownItems.Add(guide);
+        help.DropDownItems.Add(Command("&About SharpCap", ShowAbout));
+        menu.Items.AddRange([file, capture, help]);
+        return menu;
+
+        static ToolStripMenuItem Command(string text, Action run, Keys shortcut = Keys.None)
+        {
+            var item = new ToolStripMenuItem(text) { ShortcutKeys = shortcut };
+            item.Click += (_, _) => run();
+            return item;
+        }
+    }
+
+    private void OpenHelp()
+    {
+        if (capturing || modalBusy || IsDisposed) return;
+        using var help = new HelpWindow();
+        ShowCaptureDialog(() => help.ShowDialog(this));
+    }
+
+    private void ShowAbout()
+    {
+        if (capturing || modalBusy || IsDisposed) return;
+        int? build = ReleaseUpdates.ReadCurrentBuild(Path.Combine(AppContext.BaseDirectory, "BUILD-NUMBER.txt"));
+        string version = build is > 0 ? $"Build {build}" : "Development build";
+        ShowCaptureDialog(() => MessageBox.Show(this, $"SharpCap\n{version}\n\nA local-first Windows screenshot tool.",
+            "About SharpCap", MessageBoxButtons.OK, MessageBoxIcon.Information));
     }
 
     private void OpenSettings()
@@ -684,5 +785,6 @@ internal sealed class CaptureForm : Form
             ownImage?.Dispose();
         }
         base.Dispose(disposing);
+        if (disposing) headingFont.Dispose();
     }
 }
