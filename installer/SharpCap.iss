@@ -56,7 +56,7 @@ const
   OwnerValue = 'SharpCapOwner';
   OwnerMarker = '{#ProductIdentity}.OpenImage.v1';
 
-function RegGetValueW(RootKey: HKEY; SubKey, ValueName: String; Flags: Cardinal;
+function RegGetValueW(RootKey: Cardinal; SubKey, ValueName: String; Flags: Cardinal;
   DataType, Data: Cardinal; var Size: Cardinal): Longint;
   external 'RegGetValueW@advapi32.dll stdcall uninstallonly';
 
@@ -69,7 +69,7 @@ begin
     RRF_NOEXPAND | RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, matching the x64 application view. }
   Size := 0;
   Result := False;
-  if RegGetValueW(HKCU, Key, Name, $10010002, 0, 0, Size) <> 0 then
+  if RegGetValueW($80000001, Key, Name, $10010002, 0, 0, Size) <> 0 then
     Exit;
   if Size <> (Length(Expected) + 1) * 2 then Exit;
   if not RegQueryStringValue(HKCU64, Key, Name, Value) then
