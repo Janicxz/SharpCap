@@ -22,6 +22,7 @@ dotnet run --project modern/SharpCap.csproj -c Release
 - **Capture screen** grabs the primary display.
 - **Capture region** lets you drag across displays or click a highlighted window to crop its visible area. Press **Esc** or right-click to cancel. **Highlight color…** changes the selection outline.
 - **After capture**: turn on **Copy image after capture** and/or **Save file after capture**. Pick a save folder once; new captures get their own files without a Save As dialog. Both options start off, and SharpCap remembers them.
+- **Open image…** or drag a local PNG/JPEG into the preview. From the command line, use `SharpCap.exe --open "C:\Pictures\image.png"`. Opening an image does not run any quick capture actions.
 - **Paste image** imports an image already on the Windows clipboard. **Copy image** puts the current preview on the clipboard.
 - **Save as…** saves the current preview using the format set in **Export options…**. PNG is the default; JPEG has a quality slider, and shadows only affect exported files. **Open output folder** opens the selected quick-save location.
 - **Minimize to tray** hides the window but keeps quick actions available. A successful tray capture with a quick action enabled leaves the window hidden. Closing the window quits the app.

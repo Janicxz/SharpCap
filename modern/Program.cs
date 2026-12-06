@@ -33,7 +33,19 @@ internal static class Program
                 return 0;
             }
 
-            Application.Run(new CaptureForm());
+            string? openPath = args is ["--open", var path] && !string.IsNullOrWhiteSpace(path) ? path : null;
+            if (args.Length != 0 && openPath is null)
+            {
+                const string usage = "Usage: SharpCap.exe --open \"path to a PNG or JPEG\"";
+                Console.Error.WriteLine(usage);
+                MessageBox.Show(usage, "SharpCap", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return 2;
+            }
+
+            var form = new CaptureForm();
+            if (openPath is not null)
+                form.TryImportImage(openPath);
+            Application.Run(form);
             return 0;
         }
         catch (Exception ex) when (smoke || desktopSmoke || quickSmoke)

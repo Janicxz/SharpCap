@@ -10,6 +10,7 @@ internal sealed class CaptureForm : Form
     private readonly ToolStripStatusLabel status = new("Ready. Captures stay on this PC.");
     private readonly Button screen = new() { Text = "Capture screen", AutoSize = true };
     private readonly Button region = new() { Text = "Capture region", AutoSize = true };
+    private readonly Button open = new() { Text = "Open image…", AutoSize = true };
     private readonly Button paste = new() { Text = "Paste image", AutoSize = true };
     private readonly Button copy = new() { Text = "Copy image", AutoSize = true, Enabled = false };
     private readonly Button save = new() { Text = "Save As…", AutoSize = true, Enabled = false };
@@ -58,7 +59,7 @@ internal sealed class CaptureForm : Form
         };
         var highlight = new Button { Text = "Highlight color…", AutoSize = true };
         highlight.Click += (_, _) => ChooseRegionAccent();
-        buttons.Controls.AddRange([screen, region, paste, copy, save, configureHotkeys, highlight]);
+        buttons.Controls.AddRange([screen, region, open, paste, copy, save, configureHotkeys, highlight]);
         var quickButtons = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Padding = new Padding(6, 0, 6, 4), WrapContents = true, AccessibleName = "After capture" };
         quickButtons.Controls.Add(new Label { Text = "After capture:", AutoSize = true, Margin = new Padding(3, 8, 8, 3) });
@@ -97,6 +98,14 @@ internal sealed class CaptureForm : Form
 
         screen.Click += async (_, _) => await CaptureAsync(selectRegion: false);
         region.Click += async (_, _) => await CaptureAsync(selectRegion: true);
+        open.Click += (_, _) => ChooseImage();
+        preview.AllowDrop = true;
+        preview.DragEnter += (_, e) => e.Effect =
+            !capturing && (e.AllowedEffect & DragDropEffects.Copy) != 0 &&
+            e.Data?.GetDataPresent(DataFormats.FileDrop, autoConvert: false) == true
+                ? DragDropEffects.Copy : DragDropEffects.None;
+        preview.DragDrop += (_, e) => TryImportDroppedImage(e.Data);
+
         paste.Click += (_, _) => PasteImage();
         copy.Click += (_, _) => CopyImage();
         save.Click += (_, _) => SaveImage();
@@ -294,6 +303,54 @@ internal sealed class CaptureForm : Form
         previous?.Dispose();
         copy.Enabled = save.Enabled = true;
         status.Text = $"Ready: {bitmap.Width} × {bitmap.Height} pixels.";
+    }
+
+    private void ChooseImage()
+    {
+        using var picker = new OpenFileDialog
+        {
+            Title = "Open an image in SharpCap",
+            Filter = ImageImport.FileFilter,
+            CheckFileExists = true,
+            Multiselect = false,
+            RestoreDirectory = true,
+        };
+        if (ShowCaptureDialog(() => picker.ShowDialog(this)) == DialogResult.OK)
+            TryImportImage(picker.FileName);
+    }
+
+    internal bool TryImportDroppedImage(IDataObject? data)
+    {
+        if (capturing) return false;
+        try
+        {
+            if (data is not null &&
+                data.TryGetData<string[]>(DataFormats.FileDrop, autoConvert: false, out var files) &&
+                files is [var path] && !string.IsNullOrWhiteSpace(path))
+                return TryImportImage(path);
+        }
+        catch (ExternalException)
+        {
+            status.Text = "The dropped file is no longer available.";
+            return false;
+        }
+        status.Text = "Drop one local PNG or JPEG at a time.";
+        return false;
+    }
+
+    internal bool TryImportImage(string path)
+    {
+        try
+        {
+            // Imported files only replace the preview; they never run capture actions.
+            SetPreview(ImageImport.Open(path));
+            return true;
+        }
+        catch (InvalidDataException ex)
+        {
+            status.Text = ex.Message;
+            return false;
+        }
     }
 
     private void PasteImage()
