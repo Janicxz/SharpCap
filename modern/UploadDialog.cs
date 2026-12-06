@@ -1,0 +1,178 @@
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+
+namespace SharpCap;
+
+internal sealed class UploadDialog : Form
+{
+    private readonly TextBox endpoint = new() { Dock = DockStyle.Fill, AccessibleName = "HTTPS upload endpoint" };
+    private readonly TextBox token = new() { Dock = DockStyle.Fill, UseSystemPasswordChar = true, AccessibleName = "Optional Bearer token" };
+    private readonly TextBox link = new() { Dock = DockStyle.Fill, ReadOnly = true, AccessibleName = "Returned share link" };
+    private readonly Label status = new() { Dock = DockStyle.Fill, AutoEllipsis = true, Text = "Nothing is sent until you click Upload." };
+    private readonly Button upload = new() { Text = "Upload", AutoSize = true };
+    private readonly Button copy = new() { Text = "Copy link", AutoSize = true, Enabled = false };
+    private readonly Button close = new() { Text = "Close", AutoSize = true };
+    private readonly Bitmap snapshot;
+    private CancellationTokenSource? active;
+    private bool closeAfterCancellation;
+
+    internal UploadDialog(Image image)
+    {
+        snapshot = new Bitmap(image);
+        Text = "Upload image to your server";
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(540, 230);
+        StartPosition = FormStartPosition.CenterParent;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        ShowInTaskbar = false;
+
+        var table = new TableLayoutPanel { ColumnCount = 2, RowCount = 6, Dock = DockStyle.Fill, Padding = new Padding(12) };
+        table.ColumnStyles.Add(new(SizeType.AutoSize));
+        table.ColumnStyles.Add(new(SizeType.Percent, 100));
+        for (int i = 0; i < 4; i++) table.RowStyles.Add(new(SizeType.AutoSize));
+        table.RowStyles.Add(new(SizeType.Percent, 100));
+        table.RowStyles.Add(new(SizeType.AutoSize));
+        var intro = new Label
+        {
+            AutoSize = true, Margin = new Padding(3, 0, 3, 12),
+            Text = "Use an HTTPS endpoint you control. The token is not saved."
+        };
+        table.Controls.Add(intro, 0, 0);
+        table.SetColumnSpan(intro, 2);
+        AddField(table, 1, "Endpoint", endpoint);
+        AddField(table, 2, "Bearer token (optional)", token);
+        AddField(table, 3, "Share link", link);
+        table.Controls.Add(status, 0, 4);
+        table.SetColumnSpan(status, 2);
+
+        var actions = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, AutoSize = true };
+        actions.Controls.AddRange([close, copy, upload]);
+        table.Controls.Add(actions, 0, 5);
+        table.SetColumnSpan(actions, 2);
+        Controls.Add(table);
+        AcceptButton = upload;
+        CancelButton = close;
+        close.Click += (_, _) => Close();
+        copy.Click += (_, _) => CopyLink();
+        upload.Click += async (_, _) => await UploadAsync();
+    }
+
+    private static void AddField(TableLayoutPanel table, int row, string label, Control field)
+    {
+        table.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left }, 0, row);
+        table.Controls.Add(field, 1, row);
+    }
+
+    private async Task UploadAsync()
+    {
+        if (active is not null) return;
+        IImageUploader provider;
+        try
+        {
+            provider = new CustomHttpsUploader(endpoint.Text.Trim(), token.Text);
+        }
+        catch (ArgumentException ex)
+        {
+            status.Text = ex.Message.Split(" (Parameter", StringSplitOptions.None)[0];
+            return;
+        }
+
+        using (provider)
+        using (var cancellation = new CancellationTokenSource())
+        {
+            active = cancellation;
+            SetBusy(true);
+            link.Clear();
+            copy.Enabled = false;
+            status.Text = "Encoding and sending the preview…";
+            try
+            {
+                var png = await Task.Run(EncodePreview, cancellation.Token);
+                cancellation.Token.ThrowIfCancellationRequested();
+                var result = await provider.UploadAsync(png, cancellation.Token);
+                if (result.ShareUrl is not null)
+                {
+                    link.Text = result.ShareUrl.AbsoluteUri;
+                    copy.Enabled = true;
+                    status.Text = "Upload succeeded. Use Copy link to share it.";
+                }
+                else
+                    status.Text = MessageFor(result.Failure);
+            }
+            catch (OperationCanceledException)
+            {
+                status.Text = "Upload cancelled in SharpCap. The server may already have received the file.";
+            }
+            catch (Exception ex) when (ex is IOException or ExternalException or InvalidOperationException)
+            {
+                status.Text = "Could not encode the preview. The image was not sent.";
+            }
+            finally
+            {
+                active = null;
+                SetBusy(false);
+                token.Clear();
+                if (closeAfterCancellation) Close();
+            }
+        }
+    }
+
+    private byte[] EncodePreview()
+    {
+        using var buffer = new MemoryStream();
+        snapshot.Save(buffer, ImageFormat.Png);
+        return buffer.ToArray();
+    }
+
+    private static string MessageFor(UploadFailure error) => error switch
+    {
+        UploadFailure.TooLarge => "The PNG is larger than 32 MiB.",
+        UploadFailure.InvalidImage => "SharpCap could not prepare a PNG.",
+        UploadFailure.RedirectRefused => "The server redirected the upload. Enter its direct HTTPS endpoint.",
+        UploadFailure.AuthenticationRejected => "The server rejected the credentials.",
+        UploadFailure.InvalidResponse => "The server did not return a valid HTTPS share link.",
+        UploadFailure.TimedOut => "Upload timed out. Check the server before retrying.",
+        UploadFailure.ServerRejected => "The server rejected the upload.",
+        _ => "Could not reach the upload endpoint.",
+    };
+
+    private void CopyLink()
+    {
+        try
+        {
+            Clipboard.SetText(link.Text);
+            status.Text = "Share link copied.";
+        }
+        catch (ExternalException)
+        {
+            status.Text = "Clipboard busy. Try Copy link again.";
+        }
+    }
+
+    private void SetBusy(bool busy)
+    {
+        endpoint.Enabled = !busy;
+        token.Enabled = !busy;
+        upload.Enabled = !busy;
+        close.Text = busy ? "Cancel and close" : "Close";
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (active is not null)
+        {
+            closeAfterCancellation = true;
+            active.Cancel();
+            e.Cancel = true;
+        }
+        base.OnFormClosing(e);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) snapshot.Dispose();
+        base.Dispose(disposing);
+    }
+}

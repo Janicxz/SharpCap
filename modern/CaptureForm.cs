@@ -13,6 +13,7 @@ internal sealed class CaptureForm : Form
     private readonly Button region = new() { Text = "Capture region", AutoSize = true };
     private readonly Button open = new() { Text = "Open image…", AutoSize = true };
     private readonly Button paste = new() { Text = "Paste image", AutoSize = true };
+    private readonly Button upload = new() { Text = "Upload…", AutoSize = true, Enabled = false };
     private readonly Button copy = new() { Text = "Copy image", AutoSize = true, Enabled = false };
     private readonly Button save = new() { Text = "Save As…", AutoSize = true, Enabled = false };
     private readonly CaptureWorkflow captureWorkflow = new(CaptureImage.PrimaryScreen);
@@ -68,7 +69,7 @@ internal sealed class CaptureForm : Form
         highlight.Click += (_, _) => ChooseRegionAccent();
         var feedback = new Button { Text = "Feedback…", AutoSize = true };
         feedback.Click += (_, _) => OpenFeedback();
-        buttons.Controls.AddRange([screen, region, open, paste, copy, save, configureHotkeys, highlight, feedback]);
+        buttons.Controls.AddRange([screen, region, open, paste, copy, save, upload, configureHotkeys, highlight, feedback]);
         var quickButtons = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Padding = new Padding(6, 0, 6, 4), WrapContents = true, AccessibleName = "After capture" };
         quickButtons.Controls.Add(new Label { Text = "After capture:", AutoSize = true, Margin = new Padding(3, 8, 8, 3) });
@@ -116,6 +117,7 @@ internal sealed class CaptureForm : Form
         preview.DragDrop += (_, e) => TryImportDroppedImage(e.Data);
 
         paste.Click += (_, _) => PasteImage();
+        upload.Click += (_, _) => OpenUpload();
         copy.Click += (_, _) => CopyImage();
         save.Click += (_, _) => SaveImage();
 
@@ -348,7 +350,7 @@ internal sealed class CaptureForm : Form
         var previous = preview.Image;
         preview.Image = bitmap;
         previous?.Dispose();
-        copy.Enabled = save.Enabled = true;
+        upload.Enabled = copy.Enabled = save.Enabled = true;
         if (trayCopy is not null) trayCopy.Enabled = true;
         status.Text = $"Ready: {bitmap.Width} × {bitmap.Height} pixels.";
     }
@@ -435,6 +437,13 @@ internal sealed class CaptureForm : Form
                 ShowWindow();
             }
         }
+    }
+
+    private void OpenUpload()
+    {
+        if (preview.Image is not Image image) return;
+        using var dialog = new UploadDialog(image);
+        ShowCaptureDialog(() => dialog.ShowDialog(this));
     }
 
     private void SaveImage()
