@@ -13,13 +13,18 @@ internal static class HotkeySmoke
         try
         {
             string path = Path.Combine(directory, "hotkeys.json");
-            Check(CaptureHotkeySettings.Load(path) == defaults && !defaults.Enabled, "Shortcuts must be off by default.");
+            Check(CaptureHotkeySettings.Load(path) == defaults && defaults.Enabled &&
+                defaults.Region == new HotkeyChord(HotkeyModifiers.None, Keys.PrintScreen) && defaults.Validate() is null,
+                "Fresh installs must enable Print Screen for region capture.");
             CaptureHotkeySettings.Save(path, options);
             Check(CaptureHotkeySettings.Load(path) == options, "Settings did not persist.");
+            var optedOut = new CaptureHotkeyOptions(false, defaults.Screen, CaptureHotkeyOptions.FallbackRegion);
+            CaptureHotkeySettings.Save(path, optedOut);
+            Check(CaptureHotkeySettings.Load(path) == optedOut, "A saved opt-out was overridden.");
             File.WriteAllText(path, "{}");
-            Check(CaptureHotkeySettings.Load(path) == defaults, "Missing shortcut fields did not restore defaults.");
+            Check(CaptureHotkeySettings.Load(path) == defaults with { Enabled = false }, "Incomplete settings unexpectedly enabled hotkeys.");
             File.WriteAllText(path, "{");
-            Check(CaptureHotkeySettings.Load(path) == defaults, "Corrupt settings changed the defaults.");
+            Check(CaptureHotkeySettings.Load(path) == defaults with { Enabled = false }, "Corrupt settings unexpectedly enabled hotkeys.");
             Check((options with { Region = options.Screen }).Validate() is not null, "Duplicate shortcuts were accepted.");
             Check((options with { Region = new(0, Keys.A) }).Validate() is not null, "Unmodified letters were accepted.");
             Check((options with { Region = new(modifiers, Keys.F12) }).Validate() is not null, "Debugger-reserved F12 was accepted.");
@@ -47,6 +52,18 @@ internal static class HotkeySmoke
                 contender.Apply(options) is null, "Disabling hotkeys did not release the registered chords.");
             contender.Dispose();
             Check(primary.Apply(options) is null, "Disposing the previous owner did not release its registrations.");
+
+            var fallbackCommands = new List<bool>();
+            using var fallback = new CaptureHotkeys(fallbackCommands.Add, chord => chord == defaults.Region ? 1409 : null);
+            Check(fallback.Apply(defaults) is null && fallback.RegistrationNotice is not null,
+                "When Windows holds default Print Screen, SharpCap should register the fallback.");
+            fallback.DeliverSmokeMessage(defaults.Screen);
+            fallback.DeliverSmokeMessage(CaptureHotkeyOptions.FallbackRegion);
+            Check(fallbackCommands.SequenceEqual([false, true]), "The effective fallback did not run region capture.");
+            Check(fallback.Apply(defaults with { Screen = reserve.Screen }) is not null &&
+                fallback.RegistrationNotice is not null, "A conflict in a custom profile must not replace the previous bindings.");
+            Check(fallback.Apply(defaults with { Enabled = false }) is null && fallback.RegistrationNotice is null,
+                "Disabling hotkeys left the fallback notice active.");
         }
         finally
         {

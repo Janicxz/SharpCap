@@ -80,9 +80,9 @@ internal sealed class HelpWindow : Form
         Section("2. Preview, copy or save",
             "The Preview tab opens after a capture. Copy image puts it on the clipboard, and Save as saves a file. You can also paste a clipboard image, open a local PNG or JPEG, or drop it onto the window.");
         Section("3. Make repeated captures quicker",
-            "In Settings → Capture, turn on automatic copy, automatic save, or both. Choose a folder for automatic saves. These options start off and run only after a successful capture, not after opening or pasting an image.");
+            "In Settings → Capture, turn on automatic copy, automatic save, or both. Choose a folder for automatic saves. Those options start off and run only after a successful capture. Copy saved image is on by default and also applies to Save As. Windows can show a notification when saving succeeds; change that in Settings → Windows → Feedback.");
         Section("4. Set up keyboard shortcuts",
-            "Settings → Capture → Hotkeys lets you enable and change global shortcuts. The defaults are Ctrl+Shift+F9 for the primary screen and Ctrl+Shift+F10 for a region. They also work while SharpCap is in the tray.");
+            "Fresh installs use Print Screen for a region and Ctrl+Shift+F9 for the primary screen. SharpCap tries Ctrl+Shift+F10 for region capture if Print Screen is unavailable. Use Settings → Capture → Hotkeys to change or disable them. They also work from the tray.");
         Section("5. Find a screenshot you saved",
             "Open Gallery or press Ctrl+G. It starts in your last local save folder, or the automatic save folder if you haven't saved anything yet. Choose another folder to browse it without changing where captures are saved.");
         Section("6. Share only when you choose",

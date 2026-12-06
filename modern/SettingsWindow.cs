@@ -84,6 +84,8 @@ internal sealed class SettingsWindow : Form
         AddAction(body, options[2], "QuickFolderSetting", "Save folder",
             "Choosing a folder turns on automatic saving.");
         AddSection(body, "Image output");
+        AddToggle(body, options[6], "CopySavedSetting",
+            "After Save As or automatic saving, copy the saved version, including any shadow.");
         AddAction(body, options[3], "ExportOptionsSetting", "File format and quality",
             "Choose a format, JPEG quality and whether to add a shadow.");
         AddSection(body, "Capture controls");

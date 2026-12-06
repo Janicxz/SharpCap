@@ -4,7 +4,8 @@ internal sealed class FeedbackDialog : Form
 {
     private readonly CheckBox banners;
     private readonly CheckBox sounds;
-    internal FeedbackOptions Selection => new(banners.Checked, sounds.Checked);
+    private readonly CheckBox savedImages;
+    internal FeedbackOptions Selection => new(banners.Checked, sounds.Checked, savedImages.Checked);
 
     internal FeedbackDialog(FeedbackOptions options, IReadOnlyList<string> diagnostics)
     {
@@ -15,7 +16,8 @@ internal sealed class FeedbackDialog : Form
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
 
-        banners = new CheckBox { Text = "Show Windows tray notifications", Checked = options.TrayNotifications, AutoSize = true };
+        savedImages = new CheckBox { Text = "Show Windows notifications for saved images", Checked = options.SavedImageNotifications, AutoSize = true };
+        banners = new CheckBox { Text = "Show Windows notifications for other events", Checked = options.TrayNotifications, AutoSize = true };
         sounds = new CheckBox { Text = "Play a Windows event sound", Checked = options.EventSounds, AutoSize = true };
         var recent = new TextBox
         {
@@ -29,7 +31,7 @@ internal sealed class FeedbackDialog : Form
             Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6)
         };
-        optionsPanel.Controls.AddRange([banners, sounds,
+        optionsPanel.Controls.AddRange([savedImages, banners, sounds,
             new Label { Text = "Recent events (this session only)", AutoSize = true, Margin = new Padding(3, 10, 3, 2) }]);
         var save = new Button { Text = "OK", DialogResult = DialogResult.OK, AutoSize = true };
         var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
