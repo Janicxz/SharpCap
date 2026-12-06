@@ -27,6 +27,7 @@ internal static class Smoke
         }
 
         VerifyCaptureWorkflow(sample);
+        HotkeySmoke.Run();
         string path = Path.Combine(Path.GetTempPath(), $"SharpCap-smoke-{Guid.NewGuid():N}.png");
         try
         {

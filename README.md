@@ -18,6 +18,7 @@ Build on Windows with the [.NET 10 SDK](https://dotnet.microsoft.com/download/do
 dotnet run --project modern/SharpCap.csproj -c Release
 ```
 
+- **Hotkeys…** lets you opt into global capture shortcuts. The defaults are **Ctrl+Shift+F9** for screen and **Ctrl+Shift+F10** for region. You can change or disable them, and they stay available when SharpCap is in the tray.
 - **Capture screen** grabs the primary display.
 - **Capture region** lets you drag out a rectangle on the primary display. Press **Esc** to cancel.
 - **After capture**: turn on **Copy image after capture** and/or **Save PNG after capture**. Pick a save folder once; new captures get their own PNG files without a Save As dialog. Both options start off, and SharpCap remembers them.
@@ -25,7 +26,7 @@ dotnet run --project modern/SharpCap.csproj -c Release
 - **Save PNG…** saves the current preview to a location you choose.
 - **Minimize to tray** hides the window but keeps quick actions available. A successful tray capture with a quick action enabled leaves the window hidden. Closing the window quits the app.
 
-Capture and clipboard access happen only when you choose those commands. The opt-in quick actions run only after a successful screen or region capture, never on a cancelled selection or when pasting an existing image. There is no account, upload, auto-update, autorun, global input hook, or installer. Current limitations include primary-display capture only and no guarantee of capturing protected video, exclusive fullscreen apps, or the Windows secure desktop.
+Capture and clipboard access happen only when you choose those commands. The opt-in quick actions run only after a successful screen or region capture, never on a cancelled selection or when pasting an existing image. There is no account, upload, auto-update, autorun, keyboard hook, or installer. Global shortcuts are explicitly registered with Windows. Current limitations include primary-display capture only and no guarantee of capturing protected video, exclusive fullscreen apps, or the Windows secure desktop.
 
 ## Build and test
 
