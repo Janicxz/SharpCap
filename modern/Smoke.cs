@@ -30,6 +30,7 @@ internal static class Smoke
         HotkeySmoke.Run();
         DesktopRegionSmoke.Verify();
         ImageImportSmoke.Run();
+        GallerySmoke.Verify();
         FeedbackSmoke.Run();
         Task.Run(UploadContractSmoke.RunAsync).GetAwaiter().GetResult();
         Task.Run(LinkShorteningSmoke.RunAsync).GetAwaiter().GetResult();
@@ -111,6 +112,9 @@ internal static class Smoke
                 if (!verified || !form.Enabled)
                     throw new InvalidDataException("Settings did not open modally, retain a changed option, or return to capture.");
             }
+            if (form.MainMenuStrip?.Items.Find("GalleryCommand", true).SingleOrDefault() is not ToolStripMenuItem gallery
+                || gallery.ShortcutKeys != (Keys.Control | Keys.G))
+                throw new InvalidDataException("The Gallery menu or its shortcut is missing.");
             VerifyHelpMenu(form);
             form.SetPreview(new Bitmap(decoded));
             if (views.SelectedTab?.Text != "Preview" ||

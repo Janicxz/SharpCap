@@ -28,6 +28,7 @@ dotnet run --project modern/SharpCap.csproj -c Release
 - **Paste image** imports an image already on the Windows clipboard. **Copy image** puts the current preview on the clipboard.
 - **Save as…** saves the current preview using the format set in **Settings → Capture → Save options…**. PNG is the default. JPEG offers a quality slider, and BMP, GIF and TIFF are also available. Shadows only affect exported files. **File → Open output folder** opens the selected quick-save location.
 - **Settings → Windows → Feedback…** lets you opt into Windows tray notifications and a built-in sound. Both are off by default. The session diagnostics list reports only capture outcomes, not filenames, clipboard contents, or screenshots.
+- **Gallery** (**Ctrl+G**) browses saved PNG, JPEG, BMP, GIF and TIFF images. It starts in the last local folder SharpCap saved to, or the configured quick-save folder. Choose a different local folder without changing capture settings. Select an image to preview it or open it in SharpCap. The gallery shows up to 300 of the newest images, without scanning subfolders or uploading anything.
 - **Upload…** is for a compatible HTTPS endpoint you configure yourself. SharpCap sends only the preview, only after you click Upload. [Endpoint requirements](docs/upload.md) describe the request and response.
 - **Minimize to tray** hides the window but keeps quick actions available. A successful tray capture with a quick action enabled leaves the window hidden. Closing the window quits the app.
 
