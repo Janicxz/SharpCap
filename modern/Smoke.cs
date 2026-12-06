@@ -31,7 +31,7 @@ internal static class Smoke
         DesktopRegionSmoke.Verify();
         ImageImportSmoke.Run();
         FeedbackSmoke.Run();
-        UploadContractSmoke.RunAsync().GetAwaiter().GetResult();
+        Task.Run(UploadContractSmoke.RunAsync).GetAwaiter().GetResult();
         string path = Path.Combine(Path.GetTempPath(), $"SharpCap-smoke-{Guid.NewGuid():N}.png");
         try
         {
