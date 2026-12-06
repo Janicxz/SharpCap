@@ -9,10 +9,10 @@ internal sealed class CaptureForm : Form
     private readonly PictureBox preview = new() { Name = "CapturePreview", Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom,
         BackColor = Color.FromArgb(38, 38, 38), AccessibleName = "Capture preview" };
     private readonly ToolStripStatusLabel status = new("Ready. Captures stay on this PC.");
-    private readonly Button screen = new() { Text = "Capture full screen", AutoSize = true };
-    private readonly Button region = new() { Text = "Capture region", AutoSize = true };
-    private readonly Button open = new() { Text = "Open image…", AutoSize = true };
-    private readonly Button paste = new() { Text = "Paste image", AutoSize = true };
+    private readonly Button screen = new() { Name = "CaptureScreenButton", Text = "Capture full screen", AutoSize = true };
+    private readonly Button region = new() { Name = "CaptureRegionButton", Text = "Capture region", AutoSize = true };
+    private readonly Button open = new() { Name = "OpenImageButton", Text = "Open image…", AutoSize = true };
+    private readonly Button paste = new() { Name = "PasteImageButton", Text = "Paste clipboard image", AutoSize = true };
     private readonly Button upload = new() { Text = "Upload…", AutoSize = true, Enabled = false };
     private readonly Button copy = new() { Text = "Copy image", AutoSize = true, Enabled = false };
     private readonly Button save = new() { Text = "Save As…", AutoSize = true, Enabled = false };
@@ -42,6 +42,9 @@ internal sealed class CaptureForm : Form
     private CaptureHotkeyOptions hotkeyOptions;
     private CaptureHotkeys? hotkeys;
     private readonly SettingsWindow settingsWindow;
+    private readonly TabControl views = new() { Name = "MainViews", Dock = DockStyle.Fill };
+    private readonly TabPage capturePage = new("Capture") { UseVisualStyleBackColor = true };
+    private readonly TabPage previewPage = new("Preview") { UseVisualStyleBackColor = true };
     private IWin32Window DialogOwner => settingsWindow is { Visible: true } ? settingsWindow : this;
 
     public CaptureForm(bool enableTray = true, string? captureSettingsPath = null, bool loadSettings = true)
@@ -55,10 +58,11 @@ internal sealed class CaptureForm : Form
         feedbackPath = loadSettings ? FeedbackOptions.DefaultPath : null;
         feedbackOptions = feedbackPath is null ? new() : FeedbackOptions.Load(feedbackPath);
         Text = "SharpCap";
-        MinimumSize = new Size(620, 430);
-        ClientSize = new Size(740, 465);
-        StartPosition = FormStartPosition.CenterScreen;
+        AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(323, 371);
+        MinimumSize = Size;
+        StartPosition = FormStartPosition.CenterScreen;
 
         var configureHotkeys = new Button { Text = "Hotkeys…", AutoSize = true, AccessibleName = "Configure global capture hotkeys" };
         configureHotkeys.Click += (_, _) => ConfigureHotkeys();
@@ -113,38 +117,58 @@ internal sealed class CaptureForm : Form
 
         var minimize = new Button { Text = "Minimize to tray", AutoSize = true, Visible = enableTray };
         minimize.Click += (_, _) => WindowState = FormWindowState.Minimized;
-        var commands = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true,
-            FlowDirection = FlowDirection.TopDown, WrapContents = false, AccessibleName = "SharpCap commands" };
-        commands.Controls.AddRange([
-            CommandGroup("Capture", screen, region, paste, openOutput),
-            CommandGroup("Image", open, copy, save, upload),
-            CommandGroup("SharpCap", enableTray ? [settings, minimize] : [settings]),
-        ]);
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(8),
-            ColumnCount = 2, RowCount = 1 };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        commands.Width = 195;
-        layout.Controls.Add(commands, 0, 0);
-        layout.Controls.Add(preview, 1, 0);
+        // WinForms 4.34 started with a 323 × 371 tabbed window and a centered
+        // 210 × 180 group of capture commands. Keep that geometry, but leave
+        // sharing explicit and put preferences behind their own button.
+        var commands = new Panel { Width = 210, Height = 282, Top = 21, TabStop = false };
+        var captureGroup = new GroupBox { Text = "Capture", Bounds = new Rectangle(0, 0, 210, 180) };
+        PlaceButton(captureGroup, screen, 19, 34);
+        PlaceButton(captureGroup, region, 59, 34);
+        PlaceButton(captureGroup, paste, 99, 34);
+        PlaceButton(captureGroup, openOutput, 139, 25);
+        commands.Controls.Add(captureGroup);
+        PlaceButton(commands, open, 190, 25);
+        PlaceButton(commands, settings, 221, 25);
+        if (enableTray) PlaceButton(commands, minimize, 252, 25);
+        capturePage.Controls.Add(commands);
+        void CenterCommands() => commands.Left = Math.Max(0, (capturePage.ClientSize.Width - commands.Width) / 2);
+        capturePage.SizeChanged += (_, _) => CenterCommands();
+
+        var previewActions = new TableLayoutPanel { Dock = DockStyle.Top, Height = 38,
+            ColumnCount = 3, RowCount = 1, Padding = new Padding(3), Margin = Padding.Empty };
+        previewActions.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        Button[] previewButtons = [copy, save, upload];
+        for (int i = 0; i < previewButtons.Length; i++)
+        {
+            previewActions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / previewButtons.Length));
+            previewButtons[i].AutoSize = false;
+            previewButtons[i].Dock = DockStyle.Fill;
+            previewActions.Controls.Add(previewButtons[i], i, 0);
+        }
+        previewPage.Controls.Add(preview);
+        previewPage.Controls.Add(previewActions);
+        views.TabPages.AddRange([capturePage, previewPage]);
+        CenterCommands();
 
         var bar = new StatusStrip();
         status.Spring = true;
         status.TextAlign = ContentAlignment.MiddleLeft;
         bar.Items.Add(status);
-        Controls.Add(layout);
+        Controls.Add(views);
         Controls.Add(bar);
 
         screen.Click += async (_, _) => await CaptureAsync(selectRegion: false);
         region.Click += async (_, _) => await CaptureAsync(selectRegion: true);
         open.Click += (_, _) => ChooseImage();
-        preview.AllowDrop = true;
-        preview.DragEnter += (_, e) => e.Effect =
-            !capturing && (e.AllowedEffect & DragDropEffects.Copy) != 0 &&
-            e.Data?.GetDataPresent(DataFormats.FileDrop, autoConvert: false) == true
-                ? DragDropEffects.Copy : DragDropEffects.None;
-        preview.DragDrop += (_, e) => TryImportDroppedImage(e.Data);
+        foreach (Control dropTarget in new Control[] { capturePage, commands, previewPage, preview })
+        {
+            dropTarget.AllowDrop = true;
+            dropTarget.DragEnter += (_, e) => e.Effect =
+                !capturing && !modalBusy && (e.AllowedEffect & DragDropEffects.Copy) != 0 &&
+                e.Data?.GetDataPresent(DataFormats.FileDrop, autoConvert: false) == true
+                    ? DragDropEffects.Copy : DragDropEffects.None;
+            dropTarget.DragDrop += (_, e) => TryImportDroppedImage(e.Data);
+        }
 
         paste.Click += (_, _) => PasteImage();
         upload.Click += (_, _) => OpenUpload();
@@ -177,21 +201,11 @@ internal sealed class CaptureForm : Form
         }
     }
 
-    private static GroupBox CommandGroup(string title, params Button[] buttons)
+    private static void PlaceButton(Control parent, Button button, int top, int height)
     {
-        var body = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(5, 2, 5, 2) };
-        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        foreach (var button in buttons)
-        {
-            body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            button.Dock = DockStyle.Fill;
-            body.Controls.Add(button, 0, body.RowCount++);
-        }
-        var group = new GroupBox { Text = title, Width = 168, AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(5) };
-        group.Controls.Add(body);
-        return group;
+        button.AutoSize = false;
+        button.SetBounds(25, top, 160, height);
+        parent.Controls.Add(button);
     }
 
     private void OpenSettings()
@@ -474,6 +488,7 @@ internal sealed class CaptureForm : Form
     {
         var previous = preview.Image;
         preview.Image = bitmap;
+        views.SelectedTab = previewPage;
         previous?.Dispose();
         upload.Enabled = copy.Enabled = save.Enabled = true;
         if (trayCopy is not null) trayCopy.Enabled = true;
@@ -561,7 +576,7 @@ internal sealed class CaptureForm : Form
 
     internal bool TryImportDroppedImage(IDataObject? data)
     {
-        if (capturing) return false;
+        if (capturing || modalBusy) return false;
         try
         {
             if (data is not null &&

@@ -12,7 +12,7 @@ Pull requests produce downloadable test builds in the Windows Actions run. A suc
 
 ## Quick start
 
-The main window keeps capture commands together on the left and the image preview on the right. **Settings…** opens a separate window for capture preferences and Windows options. The tray menu also opens Settings.
+The compact **Capture** tab keeps the classic SharpCap button layout. A new capture or imported image opens the **Preview** tab, where you can copy, save, or upload it. **Settings…** opens a separate window for capture preferences and Windows options. The tray menu also opens Settings.
 
 Build on Windows with the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0):
 
@@ -24,8 +24,8 @@ dotnet run --project modern/SharpCap.csproj -c Release
 - **Capture full screen** grabs the primary display.
 - **Capture region** lets you drag across displays or click a highlighted window to crop its visible area. Press **Esc** or right-click to cancel. **Settings → Capture → Highlight color…** changes the selection outline.
 - Under **Settings → Capture**, turn on **Copy image after capture** and/or **Save after capture**. Pick a save folder once; new captures get their own files without a Save As dialog. Both options start off, and SharpCap remembers them.
-- **Open image…** or drag a local PNG/JPEG into the preview. From the command line, use `SharpCap.exe --open "C:\Pictures\image.png"`. Opening an image does not run any quick capture actions. New image launches forward to the active same-account SharpCap window. **Settings → Windows → Explorer menu…** lets packaged builds add or remove a per-user **Open in SharpCap** entry for PNG/JPEG files.
-- **Paste image** imports an image already on the Windows clipboard. **Copy image** puts the current preview on the clipboard.
+- **Open image…** or drag a local PNG/JPEG into the window. From the command line, use `SharpCap.exe --open "C:\Pictures\image.png"`. Opening an image does not run any quick capture actions. New image launches forward to the active same-account SharpCap window. **Settings → Windows → Explorer menu…** lets packaged builds add or remove a per-user **Open in SharpCap** entry for PNG/JPEG files.
+- **Paste clipboard image** imports an image already on the Windows clipboard. **Copy image** puts the current preview on the clipboard.
 - **Save as…** saves the current preview using the format set in **Settings → Capture → Save options…**. PNG is the default. JPEG offers a quality slider, and BMP, GIF and TIFF are also available. Shadows only affect exported files. **Open output folder** opens the selected quick-save location.
 - **Settings → Windows → Feedback…** lets you opt into Windows tray notifications and a built-in sound. Both are off by default. The session diagnostics list reports only capture outcomes, not filenames, clipboard contents, or screenshots.
 - **Upload…** is for a compatible HTTPS endpoint you configure yourself. SharpCap sends only the preview, only after you click Upload. [Endpoint requirements](docs/upload.md) describe the request and response.

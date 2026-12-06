@@ -47,7 +47,6 @@ internal static class Smoke
                 throw new InvalidDataException("PNG dimensions, format or pixels did not round-trip.");
 
             using var form = new CaptureForm(enableTray: false, loadSettings: false);
-            form.SetPreview(new Bitmap(decoded));
             if (form.Handle == IntPtr.Zero)
                 throw new InvalidOperationException("The native WinForms window handle could not be created.");
         }
@@ -57,13 +56,30 @@ internal static class Smoke
         }
     }
 
-    private static void VerifySettingsWindow(CaptureForm form)
+    private static void VerifySettingsWindow(CaptureForm form, Bitmap decoded)
     {
         if (form.Controls.Find("SettingsButton", true).SingleOrDefault() is not Button button)
             throw new InvalidDataException("The capture window does not expose a Settings button.");
         form.Show();
         try
         {
+            if (form.Controls.Find("MainViews", true).SingleOrDefault() is not TabControl views
+                || views.SelectedTab?.Text != "Capture")
+                throw new InvalidDataException("SharpCap did not open on its compact capture page.");
+            foreach (string name in new[] { "CaptureScreenButton", "CaptureRegionButton", "PasteImageButton",
+                "OpenImageButton", "SettingsButton" })
+            {
+                if (form.Controls.Find(name, true).SingleOrDefault() is not Button command ||
+                    !command.Visible || !command.CanSelect || command.Width < 100 || command.Height < 20)
+                    throw new InvalidDataException($"The capture page does not expose a usable {name}.");
+                Rectangle bounds = command.RectangleToScreen(command.ClientRectangle);
+                for (Control? parent = command.Parent; parent is not null; parent = parent.Parent)
+                {
+                    if (!parent.RectangleToScreen(parent.ClientRectangle).Contains(bounds))
+                        throw new InvalidDataException($"{name} is clipped by {parent.GetType().Name}.");
+                }
+            }
+
             for (int attempt = 0; attempt < 2; attempt++)
             {
                 bool verified = false;
@@ -94,6 +110,10 @@ internal static class Smoke
                 if (!verified || !form.Enabled)
                     throw new InvalidDataException("Settings did not open modally, retain a changed option, or return to capture.");
             }
+            form.SetPreview(new Bitmap(decoded));
+            if (views.SelectedTab?.Text != "Preview" ||
+                form.Controls.Find("CapturePreview", true).SingleOrDefault() is not PictureBox { Visible: true })
+                throw new InvalidDataException("A new image did not open a visible preview.");
         }
         finally { form.Hide(); }
     }
