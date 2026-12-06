@@ -6,7 +6,7 @@ namespace SharpCap;
 
 internal sealed class CaptureForm : Form
 {
-    private readonly PictureBox preview = new() { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom,
+    private readonly PictureBox preview = new() { Name = "CapturePreview", Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom,
         BackColor = Color.FromArgb(38, 38, 38), AccessibleName = "Capture preview" };
     private readonly ToolStripStatusLabel status = new("Ready. Captures stay on this PC.");
     private readonly Button screen = new() { Text = "Capture full screen", AutoSize = true };

@@ -70,7 +70,7 @@ internal static class ImageImportSmoke
             QuickCaptureSettings.Save(prefs, new QuickCaptureOptions(SavePng: true, Folder: output));
             using var form = new CaptureForm(enableTray: false, captureSettingsPath: prefs);
             Check(form.TryImportImage(png), "The form rejected a valid image.");
-            var preview = form.Controls.OfType<PictureBox>().Single();
+            var preview = form.Controls.Find("CapturePreview", true).OfType<PictureBox>().Single();
             Image? first = preview.Image;
             Check(first?.Size == expected && !form.TryImportImage(broken) && ReferenceEquals(preview.Image, first),
                 "A failed import changed the previous preview.");
