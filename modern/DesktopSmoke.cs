@@ -6,10 +6,10 @@ namespace SharpCap;
 
 internal static class DesktopSmoke
 {
-    // Only the interior of this 120 × 90 fixture is sampled, not the surrounding desktop.
-    private static readonly Size FixtureSize = new(120, 90);
-    private static readonly Rectangle SampleArea = new(14, 14, 92, 62);
-    private static readonly Rectangle Marker = new(49, 35, 22, 20);
+    // Only the interior of this 240 × 180 fixture is sampled, not the surrounding desktop.
+    private static readonly Size FixtureSize = new(240, 180);
+    private static readonly Rectangle SampleArea = new(74, 59, 92, 62);
+    private static readonly Rectangle Marker = new(109, 80, 22, 20);
     private static readonly Color LeftBand = Color.FromArgb(224, 36, 76);
     private static readonly Color RightBand = Color.FromArgb(36, 112, 224);
     private static readonly Color Center = Color.FromArgb(244, 224, 36);
@@ -43,9 +43,9 @@ internal static class DesktopSmoke
             try
             {
                 Rectangle sampleBounds = fixture.RectangleToScreen(SampleArea);
-                if (fixture.ClientSize != FixtureSize || sampleBounds.Size != SampleArea.Size ||
+                if (!fixture.ClientRectangle.Contains(SampleArea) || sampleBounds.Size != SampleArea.Size ||
                     !display.Bounds.Contains(sampleBounds))
-                    throw new InvalidOperationException("The fixture could not be positioned entirely inside the primary display.");
+                    throw new InvalidOperationException($"The fixture could not be positioned entirely inside the primary display (client={fixture.ClientSize}, sample={sampleBounds.Size}, display={display.Bounds.Size}).");
 
                 if (FixtureCovers(fixture, sampleBounds))
                 {
