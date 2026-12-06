@@ -30,6 +30,7 @@ internal static class Smoke
         HotkeySmoke.Run();
         DesktopRegionSmoke.Verify();
         ImageImportSmoke.Run();
+        FeedbackSmoke.Run();
         string path = Path.Combine(Path.GetTempPath(), $"SharpCap-smoke-{Guid.NewGuid():N}.png");
         try
         {
