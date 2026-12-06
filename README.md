@@ -37,3 +37,5 @@ dotnet run --project modern/SharpCap.csproj -c Release --no-build -- --smoke-tes
 The smoke test checks synthetic image cropping, PNG writing/replacement/reopening, and creation of a native WinForms window handle. It does not record desktop contents or alter the clipboard. See the [Windows validation checklist](docs/windows-validation.md) for what still needs a hands-on test.
 
 [Recovery notes and modernization plan](docs/recovery.md) explain what came back from the two original builds and why this version doesn't bundle the recovered third-party files.
+
+The [4.34 feature parity tracker](docs/feature-parity.md) documents the remaining gaps and planned modern replacements.

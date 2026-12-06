@@ -12,6 +12,7 @@ internal sealed class CaptureForm : Form
     private readonly Button paste = new() { Text = "Paste image", AutoSize = true };
     private readonly Button copy = new() { Text = "Copy image", AutoSize = true, Enabled = false };
     private readonly Button save = new() { Text = "Save PNG…", AutoSize = true, Enabled = false };
+    private readonly CaptureWorkflow captureWorkflow = new(CaptureImage.PrimaryScreen);
     private readonly ContextMenuStrip? trayMenu;
     private readonly NotifyIcon? tray;
     private readonly CheckBox quickCopy = new() { Text = "Copy image after capture", AutoSize = true, Margin = new Padding(3, 7, 9, 3) };
@@ -111,22 +112,18 @@ internal sealed class CaptureForm : Form
             if (IsDisposed) return;
 
             var primary = Screen.PrimaryScreen ?? throw new InvalidOperationException("No primary display is available.");
-            using Bitmap capture = CaptureImage.PrimaryScreen(primary.Bounds);
-            if (selectRegion)
+            Rectangle screenBounds = primary.Bounds;
+            Bitmap? screenshot = selectRegion
+                ? captureWorkflow.AcquireRegion(screenBounds, frame => SelectRegion(frame, screenBounds))
+                : captureWorkflow.AcquireScreen(screenBounds);
+
+            if (screenshot is null)
             {
-                using var overlay = new RegionPicker(capture, primary.Bounds);
-                if (overlay.ShowDialog() == DialogResult.OK)
-                    stayHidden = FinishCapture(CaptureImage.Crop(capture, overlay.Selection));
-                else
-                {
-                    status.Text = "Region capture cancelled.";
-                    stayHidden = true;
-                }
+                status.Text = "Region capture cancelled.";
+                stayHidden = true;
             }
             else
-            {
-                stayHidden = FinishCapture(new Bitmap(capture));
-            }
+                stayHidden = FinishCapture(screenshot);
         }
         catch (Exception ex)
         {
@@ -137,6 +134,13 @@ internal sealed class CaptureForm : Form
             capturing = false;
             if (!IsDisposed && !(startedInTray && stayHidden)) ShowWindow();
         }
+    }
+
+    private static Rectangle? SelectRegion(Bitmap frame, Rectangle screenBounds)
+    {
+        // The workflow owns the full frame until this modal picker returns.
+        using var overlay = new RegionPicker(frame, screenBounds);
+        return overlay.ShowDialog() == DialogResult.OK ? overlay.Selection : null;
     }
 
     private bool FinishCapture(Bitmap bitmap)
