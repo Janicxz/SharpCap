@@ -30,17 +30,15 @@ internal sealed class WpfGallery : W.Window
         top.Children.Add(heading);
         var buttons = new C.StackPanel { Orientation = C.Orientation.Horizontal };
         var chooseFolder = WpfPages.Button("Choose folder…");
+        chooseFolder.Click += async (_, _) =>
         {
-            chooseFolder.Click += async (_, _) =>
-            {
-                var choose = new Microsoft.Win32.OpenFolderDialog { Title = "Choose a local screenshot folder" };
-                if (verifiedFolder is not null) choose.InitialDirectory = verifiedFolder;
-                if (choose.ShowDialog(this) != true) return;
-                folder = choose.FolderName;
-                await Refresh();
-            };
-            buttons.Children.Add(chooseFolder);
-        }
+            var choose = new Microsoft.Win32.OpenFolderDialog { Title = "Choose a local screenshot folder" };
+            if (verifiedFolder is not null) choose.InitialDirectory = verifiedFolder;
+            if (choose.ShowDialog(this) != true) return;
+            folder = choose.FolderName;
+            await Refresh();
+        };
+        buttons.Children.Add(chooseFolder);
         var refresh = WpfPages.Button("Refresh");
         refresh.Click += async (_, _) => await Refresh();
         buttons.Children.Add(refresh);

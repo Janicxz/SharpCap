@@ -12,7 +12,7 @@ internal static class WpfSmoke
         using var controller = new CaptureForm(enableTray: false, loadSettings: false);
         var shell = new WpfShell(controller, trayEnabled: false);
         Exception? error = null;
-        shell.Loaded += (_, _) => shell.Dispatcher.BeginInvoke(new Action(() =>
+        shell.Loaded += (_, _) => shell.Dispatcher.BeginInvoke(new Action(async () =>
         {
             try
             {
@@ -33,14 +33,26 @@ internal static class WpfSmoke
                 shell.Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (shell.OwnedDialog is not WpfSettings settings) return;
-                    settingsVisible = settings.IsVisible;
+                    settingsVisible = settings.IsVisible && settings.Content is C.DockPanel dock &&
+                        dock.Children.OfType<C.TabControl>().Any(tabs =>
+                            tabs.Items.OfType<C.TabItem>().Select(tab => tab.Header as string)
+                                .SequenceEqual(["Capture", "Output", "Hotkeys", "Windows"]));
                     settings.Close();
                 }), W.Threading.DispatcherPriority.ApplicationIdle);
                 controller.WpfSettings();
                 if (!settingsVisible) throw new InvalidDataException("WPF Settings did not open.");
 
                 using var fixture = new System.Drawing.Bitmap(30, 20);
-                controller.SetPreview((System.Drawing.Bitmap)fixture.Clone());
+                string temp = Path.Combine(Path.GetTempPath(), $"SharpCap-wpf-{Guid.NewGuid():N}.png");
+                try
+                {
+                    CaptureImage.SavePng(fixture, temp);
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                    var forwarded = await Task.Run(() => controller.OpenForwardedImageAsync(temp, timeout.Token));
+                    if (forwarded != ImageOpenResponse.Opened)
+                        throw new InvalidDataException("WPF did not accept the same-session forwarded image.");
+                }
+                finally { File.Delete(temp); }
                 if (shell.FindName("PreviewImage") is not C.Image { IsVisible: true, Source: W.Media.Imaging.BitmapSource { PixelWidth: 30, PixelHeight: 20 } } ||
                     shell.FindName("SaveButton") is not C.Button { IsEnabled: true })
                     throw new InvalidDataException("WPF preview did not display the fixture and enable output actions.");

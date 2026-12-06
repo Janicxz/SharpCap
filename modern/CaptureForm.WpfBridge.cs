@@ -71,15 +71,13 @@ internal sealed partial class CaptureForm
     }
 
     internal void WpfChooseFolder() => ChooseQuickFolder();
-    internal void WpfOutputOptions()
-    {
-        using var dialog = new ExportOptionsDialog(quickOptions.Output);
-        if (ShowCaptureDialog(() => dialog.ShowDialog(DialogOwner)) == DialogResult.OK)
-            ChangeQuickOptions(quickOptions with { Export = dialog.SelectedOptions });
-    }
-    internal void WpfHotkeys() => ConfigureHotkeys();
+    internal void WpfSetOutput(ImageExportOptions value) => ChangeQuickOptions(quickOptions with { Export = value });
+    internal CaptureHotkeyOptions WpfHotkeyOptions => hotkeyOptions;
+    internal string? WpfSetHotkeys(CaptureHotkeyOptions value) => SaveHotkeyOptions(value);
     internal void WpfHighlight() => ChooseRegionAccent();
-    internal void WpfFeedback() => OpenFeedback();
+    internal FeedbackOptions WpfFeedbackOptions => feedbackOptions;
+    internal void WpfSetFeedback(FeedbackOptions value) => SaveFeedbackOptions(value);
+    internal string[] WpfDiagnostics => captureFeedback.Diagnostics();
     internal void WpfExplorer() => ConfigureExplorerMenu();
     internal void WpfStartup() => ConfigureWindowsStartup();
     internal async Task WpfUpdate()

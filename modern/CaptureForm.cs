@@ -508,23 +508,25 @@ internal sealed partial class CaptureForm : Form
 
     private void ConfigureHotkeys()
     {
-        using var dialog = new HotkeyOptionsDialog(hotkeyOptions, options =>
-        {
-            if (ApplyHotkeyRegistrations(options) is { } problem) return problem;
-            hotkeyOptions = options;
-            try
-            {
-                if (hotkeySettingsPath is not null) CaptureHotkeySettings.Save(hotkeySettingsPath, options);
-                status.Text = options.Enabled ? hotkeys?.RegistrationNotice ?? $"Hotkeys active: {options.Screen} / {options.Region}."
-                    : "Global capture hotkeys disabled.";
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                status.Text = "Hotkey changes are active, but could not be saved for next time.";
-            }
-            return null;
-        });
+        using var dialog = new HotkeyOptionsDialog(hotkeyOptions, SaveHotkeyOptions);
         ShowCaptureDialog(() => dialog.ShowDialog(DialogOwner));
+    }
+
+    private string? SaveHotkeyOptions(CaptureHotkeyOptions options)
+    {
+        if (ApplyHotkeyRegistrations(options) is { } problem) return problem;
+        hotkeyOptions = options;
+        try
+        {
+            if (hotkeySettingsPath is not null) CaptureHotkeySettings.Save(hotkeySettingsPath, options);
+            status.Text = options.Enabled ? hotkeys?.RegistrationNotice ?? $"Hotkeys active: {options.Screen} / {options.Region}."
+                : "Global capture hotkeys disabled.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            status.Text = "Hotkey changes are active, but could not be saved for next time.";
+        }
+        return null;
     }
 
     private string? ApplyHotkeyRegistrations(CaptureHotkeyOptions options)
@@ -563,7 +565,12 @@ internal sealed partial class CaptureForm : Form
     {
         using var dialog = new FeedbackDialog(feedbackOptions, captureFeedback.Diagnostics());
         if (ShowCaptureDialog(() => dialog.ShowDialog(DialogOwner)) != DialogResult.OK) return;
-        feedbackOptions = dialog.Selection;
+        SaveFeedbackOptions(dialog.Selection);
+    }
+
+    private void SaveFeedbackOptions(FeedbackOptions value)
+    {
+        feedbackOptions = value;
         if (feedbackPath is null) return;
         try
         {
