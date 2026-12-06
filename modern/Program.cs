@@ -34,7 +34,8 @@ internal static class Program
             }
 
             string? openPath = args is ["--open", var path] && !string.IsNullOrWhiteSpace(path) ? path : null;
-            if (args.Length != 0 && openPath is null)
+            bool startup = args is ["--startup"];
+            if (args.Length != 0 && openPath is null && !startup)
             {
                 const string usage = "Usage: SharpCap.exe --open \"path to a PNG or JPEG\"";
                 Console.Error.WriteLine(usage);
@@ -42,7 +43,7 @@ internal static class Program
                 return 2;
             }
 
-            return RunApplication(openPath);
+            return RunApplication(openPath, startup);
         }
         catch (Exception ex) when (smoke || desktopSmoke || quickSmoke)
         {
@@ -51,7 +52,7 @@ internal static class Program
         }
     }
 
-    private static int RunApplication(string? openPath)
+    private static int RunApplication(string? openPath, bool startup)
     {
         try
         {
@@ -59,6 +60,7 @@ internal static class Program
             using var instance = new Mutex(initiallyOwned: true, "Local\\" + instanceName, out bool firstInstance);
             if (!firstInstance)
             {
+                if (startup) return 0;
                 if (openPath is null)
                     return ShowOpenError("SharpCap is already open. Use its taskbar or tray icon.");
 

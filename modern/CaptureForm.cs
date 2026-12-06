@@ -107,6 +107,9 @@ internal sealed class CaptureForm : Form
         var updates = new ToolStripStatusLabel("Check for updates…") { IsLink = true, Alignment = ToolStripItemAlignment.Right };
         updates.Click += async (_, _) => await CheckForUpdatesAsync(updates);
         bar.Items.Add(updates);
+        var startup = new ToolStripStatusLabel("Windows startup…") { IsLink = true };
+        startup.Click += (_, _) => ConfigureWindowsStartup();
+        bar.Items.Add(startup);
         Controls.Add(preview);
         Controls.Add(quickButtons);
         Controls.Add(buttons);
@@ -150,6 +153,39 @@ internal sealed class CaptureForm : Form
             tray.DoubleClick += (_, _) => ShowWindow();
             Shown += (_, _) => tray.Visible = true;
             Resize += (_, _) => { if (WindowState == FormWindowState.Minimized) Hide(); };
+        }
+    }
+
+    private void ConfigureWindowsStartup()
+    {
+        try
+        {
+            var setting = new WindowsStartup(new StartupRegistryStore());
+            bool enabled = setting.Current is not null;
+            string prompt = enabled
+                ? "SharpCap is set to open when you sign in. Turn that off for this Windows account?"
+                : "Open SharpCap when you sign in to this Windows account? It won't capture anything automatically.";
+            if (ShowCaptureDialog(() => MessageBox.Show(this, prompt, "Windows startup",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2)) != DialogResult.Yes)
+                return;
+            if (enabled)
+            {
+                setting.Disable();
+                status.Text = "SharpCap no longer opens at sign-in.";
+            }
+            else
+            {
+                setting.Enable(Environment.ProcessPath ?? "");
+                status.Text = "SharpCap will open at the next sign-in.";
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            status.Text = ex.Message;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            status.Text = "Windows startup settings could not be changed.";
         }
     }
 
