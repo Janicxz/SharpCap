@@ -36,18 +36,25 @@ if ($numberStamp -cne $BuildNumber.ToString([Globalization.CultureInfo]::Invaria
     throw 'BUILD-NUMBER.txt does not match the requested installer build number.'
 }
 
+# Prefer the installed compiler over Chocolatey's PATH shim, which has no Inno file version.
+$installed = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
 $compilerCommand = Get-Command ISCC.exe -CommandType Application -ErrorAction SilentlyContinue
-$compiler = if ($null -ne $compilerCommand) {
+$compiler = if (Test-Path -LiteralPath $installed -PathType Leaf) {
+    $installed
+} elseif ($null -ne $compilerCommand) {
     $compilerCommand.Source
 } else {
-    Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-}
-if (!(Test-Path -LiteralPath $compiler -PathType Leaf)) {
     throw 'Inno Setup 6 compiler not found. Use the windows-2025 CI runner or install Inno Setup 6 from https://jrsoftware.org/.'
 }
-$compilerVersion = [version](Get-Item -LiteralPath $compiler).VersionInfo.FileVersionRaw
-if ($compilerVersion -lt [version]'6.5' -or $compilerVersion.Major -ne 6) {
-    throw "Unsupported Inno Setup $compilerVersion. Install current Inno Setup 6."
+$compilerVersion = (Get-Item -LiteralPath $compiler).VersionInfo
+if ($compilerVersion.FileMajorPart -eq 6 -and $compilerVersion.FileMinorPart -ge 5) {
+    Write-Host "Using Inno Setup $($compilerVersion.FileVersion)"
+} else {
+    # Some supported Inno command shims have an empty version resource. Query the compiler.
+    $banner = (& $compiler '/?' 2>&1 | Out-String)
+    if ($banner -notmatch 'Inno Setup\s+6\.(?:[5-9]|[1-9][0-9]+)(?:\.|\s)') {
+        throw 'Unsupported compiler. Install Inno Setup 6.5 or later in the Inno Setup 6 series.'
+    }
 }
 
 [void](New-Item -ItemType Directory -Force -Path $destination)
