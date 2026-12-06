@@ -16,7 +16,7 @@ internal static class Program
             if (smoke)
             {
                 Smoke.Run();
-                Console.WriteLine("SharpCap smoke: PASS (PNG round trip, crop, capture workflow and WinForms handle)");
+                Console.WriteLine("SharpCap smoke: PASS (PNG round trip, crop, capture workflow, hotkey lifecycle and WinForms handle)");
                 return 0;
             }
             if (desktopSmoke)

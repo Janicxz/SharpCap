@@ -23,11 +23,17 @@ internal sealed class CaptureForm : Form
     private QuickCaptureOptions quickOptions;
     private bool updatingQuickOptions;
     private bool capturing;
+    private bool modalBusy;
+    private readonly string? hotkeySettingsPath;
+    private CaptureHotkeyOptions hotkeyOptions;
+    private CaptureHotkeys? hotkeys;
 
     public CaptureForm(bool enableTray = true, string? captureSettingsPath = null, bool loadSettings = true)
     {
         settingsPath = loadSettings ? captureSettingsPath ?? QuickCaptureSettings.DefaultPath : null;
         quickOptions = settingsPath is null ? new() : QuickCaptureSettings.Load(settingsPath);
+        hotkeySettingsPath = loadSettings ? CaptureHotkeySettings.DefaultPath : null;
+        hotkeyOptions = hotkeySettingsPath is null ? CaptureHotkeyOptions.Defaults : CaptureHotkeySettings.Load(hotkeySettingsPath);
         Text = "SharpCap";
         MinimumSize = new Size(520, 360);
         ClientSize = new Size(840, 550);
@@ -36,7 +42,14 @@ internal sealed class CaptureForm : Form
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Padding = new Padding(6), WrapContents = true };
-        buttons.Controls.AddRange([screen, region, paste, copy, save]);
+        var configureHotkeys = new Button { Text = "Hotkeys…", AutoSize = true, AccessibleName = "Configure global capture hotkeys" };
+        buttons.Controls.AddRange([screen, region, paste, copy, save, configureHotkeys]);
+        configureHotkeys.Click += (_, _) => ConfigureHotkeys();
+        Shown += (_, _) =>
+        {
+            if (hotkeyOptions.Enabled && ApplyHotkeyRegistrations(hotkeyOptions) is { } problem)
+                status.Text = $"Hotkeys not active: {problem}";
+        };
         var quickButtons = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Padding = new Padding(6, 0, 6, 4), WrapContents = true, AccessibleName = "After capture" };
         quickButtons.Controls.Add(new Label { Text = "After capture:", AutoSize = true, Margin = new Padding(3, 8, 8, 3) });
@@ -100,7 +113,7 @@ internal sealed class CaptureForm : Form
 
     private async Task CaptureAsync(bool selectRegion)
     {
-        if (capturing || IsDisposed) return;
+        if (capturing || modalBusy || IsDisposed) return;
         bool startedInTray = tray is not null && !Visible;
         bool stayHidden = false;
         capturing = true;
@@ -152,6 +165,47 @@ internal sealed class CaptureForm : Form
         return actions.AllSucceeded;
     }
 
+    private void ConfigureHotkeys()
+    {
+        using var dialog = new HotkeyOptionsDialog(hotkeyOptions, options =>
+        {
+            if (ApplyHotkeyRegistrations(options) is { } problem) return problem;
+            hotkeyOptions = options;
+            try
+            {
+                if (hotkeySettingsPath is not null) CaptureHotkeySettings.Save(hotkeySettingsPath, options);
+                status.Text = options.Enabled ? $"Hotkeys active: {options.Screen} / {options.Region}." : "Global capture hotkeys disabled.";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                status.Text = "Hotkey changes are active, but could not be saved for next time.";
+            }
+            return null;
+        });
+        ShowCaptureDialog(() => dialog.ShowDialog(this));
+    }
+
+    private string? ApplyHotkeyRegistrations(CaptureHotkeyOptions options)
+    {
+        try
+        {
+            if (options.Enabled)
+                hotkeys ??= new CaptureHotkeys(async selectRegion => await CaptureAsync(selectRegion));
+            return hotkeys?.Apply(options);
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            return $"Windows could not start global capture hotkeys (error {ex.NativeErrorCode}).";
+        }
+    }
+
+    private DialogResult ShowCaptureDialog(Func<DialogResult> show)
+    {
+        modalBusy = true;
+        try { return show(); }
+        finally { modalBusy = false; }
+    }
+
     private void ChooseQuickFolder()
     {
         using var picker = new FolderBrowserDialog
@@ -162,7 +216,7 @@ internal sealed class CaptureForm : Form
         };
         if (Directory.Exists(quickOptions.Folder))
             picker.SelectedPath = quickOptions.Folder!;
-        if (picker.ShowDialog(this) == DialogResult.OK)
+        if (ShowCaptureDialog(() => picker.ShowDialog(this)) == DialogResult.OK)
             ChangeQuickOptions(quickOptions with { SavePng = true, Folder = picker.SelectedPath });
     }
 
@@ -236,7 +290,7 @@ internal sealed class CaptureForm : Form
         if (preview.Image is not Image image) return;
         using var dialog = new SaveFileDialog { Filter = "PNG image (*.png)|*.png", DefaultExt = "png",
             AddExtension = true, FileName = $"SharpCap-{DateTime.Now:yyyyMMdd-HHmmss}.png" };
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        if (ShowCaptureDialog(() => dialog.ShowDialog(this)) != DialogResult.OK) return;
         try
         {
             CaptureImage.SavePng(image, dialog.FileName);
@@ -253,6 +307,7 @@ internal sealed class CaptureForm : Form
         if (disposing)
         {
             if (tray is not null) tray.Visible = false;
+            hotkeys?.Dispose();
             tray?.Dispose();
             trayMenu?.Dispose();
             quickHelp.Dispose();
